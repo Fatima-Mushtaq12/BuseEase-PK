@@ -1,0 +1,44 @@
+{
+  "system_info": {
+    "name": "Orange Line Metro Train",
+    "operation_mode": "Dual Sided (Bi-directional)",
+    "operating_hours": "06:00 AM - 10:00 PM",
+    "total_length": "27.1 KM",
+    "total_stations": 26
+  },
+  "fare_brackets_pkr": [
+    { "range": "0-4 KM", "fare": 25 },
+    { "range": "4-8 KM", "fare": 30 },
+    { "range": "8-12 KM", "fare": 35 },
+    { "range": "12-16 KM", "fare": 40 },
+    { "range": "16-30 KM", "fare": 45 }
+  ],
+  "stations": [
+    { "id": 1, "name": "Ali Town", "lat": 31.4690, "lng": 74.2231, "area": "Raiwind Road" },
+    { "id": 2, "name": "Thokar Niaz Baig", "lat": 31.4697, "lng": 74.2386, "area": "Multan Road", "interaction": "Speedo FRT08, FRT16", "color": "Orange" },
+    { "id": 3, "name": "Canal View", "lat": 31.4770, "lng": 74.2500, "area": "Multan Road" },
+    { "id": 4, "name": "Hanjarwal", "lat": 31.4850, "lng": 74.2620, "area": "Multan Road" },
+    { "id": 5, "name": "Wahdat Road", "lat": 31.4960, "lng": 74.2650, "area": "Multan Road", "interaction": "Speedo FRT10", "color": "Orange" },
+    { "id": 6, "name": "Awan Town", "lat": 31.5050, "lng": 74.2700, "area": "Multan Road" },
+    { "id": 7, "name": "Sabzazar", "lat": 31.5180, "lng": 74.2760, "area": "Multan Road" },
+    { "id": 8, "name": "Shahnoor", "lat": 31.5240, "lng": 74.2820, "area": "Multan Road" },
+    { "id": 9, "name": "Salahudin Road", "lat": 31.5280, "lng": 74.2860, "area": "Multan Road" },
+    { "id": 10, "name": "Band Road", "lat": 31.5310, "lng": 74.2900, "area": "Multan Road" },
+    { "id": 11, "name": "Samanabad", "lat": 31.5350, "lng": 74.2950, "area": "Multan Road" },
+    { "id": 12, "name": "Gulshan-e-Ravi", "lat": 31.5420, "lng": 74.3000, "area": "Multan Road" },
+    { "id": 13, "name": "Chauburji", "lat": 31.5542, "lng": 74.3051, "area": "Multan Road", "interaction": "Speedo FRT09", "color": "Orange" },
+    { "id": 14, "name": "Lake Road", "lat": 31.5580, "lng": 74.3080, "area": "Lake Road" },
+    { "id": 15, "name": "GPO", "lat": 31.5635, "lng": 74.3145, "area": "Edward Road", "interaction": "Speedo FRT12", "color": "Orange" },
+    { "id": 16, "name": "Lakshmi", "lat": 31.5680, "lng": 74.3220, "area": "McLeod Road" },
+    { "id": 17, "name": "Railway Station", "lat": 31.5794, "lng": 74.3373, "area": "Nicholson Road", "interaction": "Speedo FRT03, FRT09", "color": "Orange" },
+    { "id": 18, "name": "Sultanpura", "lat": 31.5830, "lng": 74.3480, "area": "GT Road" },
+    { "id": 19, "name": "UET", "lat": 31.5780, "lng": 74.3580, "area": "GT Road" },
+    { "id": 20, "name": "Baghbanpura", "lat": 31.5750, "lng": 74.3720, "area": "GT Road" },
+    { "id": 21, "name": "Shalamar Garden", "lat": 31.5820, "lng": 74.3820, "area": "GT Road" },
+    { "id": 22, "name": "Pakistan Mint", "lat": 31.5850, "lng": 74.3940, "area": "GT Road" },
+    { "id": 23, "name": "Mahmood Booti", "lat": 31.5880, "lng": 74.4040, "area": "GT Road" },
+    { "id": 24, "name": "Salamatpura", "lat": 31.5850, "lng": 74.4150, "area": "GT Road" },
+    { "id": 25, "name": "Islam Park", "lat": 31.5830, "lng": 74.4250, "area": "GT Road" },
+    { "id": 26, "name": "Dera Gujran", "lat": 31.5833, "lng": 74.4305, "area": "GT Road" }
+  ]
+}

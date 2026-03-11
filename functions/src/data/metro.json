@@ -1,0 +1,39 @@
+{
+  "system_info": {
+    "name": "Lahore Metrobus",
+    "corridor": "Two-Lane Limited Access Corridor",
+    "total_length_km": 27,
+    "total_stations": 27,
+    "fare_pkr": 30,
+    "operating_hours": "06:00 AM - 10:00 PM"
+  },
+  "stations": [
+    { "id": 1, "name": "Shahdara Terminal", "lat": 31.6144, "lng": 74.2913, "interchange": ["Speedo Route 3"] },
+    { "id": 2, "name": "Niazi Chowk", "lat": 31.5972, "lng": 74.3015, "interchange": [] },
+    { "id": 3, "name": "Timber Market", "lat": 31.5910, "lng": 74.3055, "interchange": [] },
+    { "id": 4, "name": "Azadi Chowk", "lat": 31.5835, "lng": 74.3080, "interchange": ["Speedo Route 1", "Speedo Route 5"] },
+    { "id": 5, "name": "Bhatti Chowk", "lat": 31.5775, "lng": 74.3105, "interchange": ["Speedo Route 1", "Speedo Route 2", "Speedo Route 5"] },
+    { "id": 6, "name": "Katchery", "lat": 31.5710, "lng": 74.3130, "interchange": [] },
+    { "id": 7, "name": "Civil Secretariat", "lat": 31.5645, "lng": 74.3155, "interchange": ["Speedo Route 12"] },
+    { "id": 8, "name": "MAO College", "lat": 31.5580, "lng": 74.3180, "interchange": ["Orange Line (Anarkali Station)", "Speedo Route 6"] },
+    { "id": 9, "name": "Janazgah", "lat": 31.5515, "lng": 74.3205, "interchange": [] },
+    { "id": 10, "name": "Qartaba Chowk", "lat": 31.5450, "lng": 74.3230, "interchange": ["Speedo Route 10", "Speedo Route 15"] },
+    { "id": 11, "name": "Shama", "lat": 31.5365, "lng": 74.3275, "interchange": [] },
+    { "id": 12, "name": "Ichra", "lat": 31.5280, "lng": 74.3315, "interchange": [] },
+    { "id": 13, "name": "Canal", "lat": 31.5160, "lng": 74.3385, "interchange": ["Speedo Route 8", "Speedo Route 17"] },
+    { "id": 14, "name": "Gaddafi Stadium", "lat": 31.5085, "lng": 74.3425, "interchange": [] },
+    { "id": 15, "name": "Kalma Chowk", "lat": 31.5000, "lng": 74.3465, "interchange": ["Speedo Route 11", "Speedo Route 13"] },
+    { "id": 16, "name": "Model Town", "lat": 31.4930, "lng": 74.3505, "interchange": [] },
+    { "id": 17, "name": "Naseerabad", "lat": 31.4835, "lng": 74.3560, "interchange": [] },
+    { "id": 18, "name": "Ittefaq Hospital", "lat": 31.4740, "lng": 74.3615, "interchange": [] },
+    { "id": 19, "name": "Qainchi", "lat": 31.4635, "lng": 74.3685, "interchange": ["Speedo Route 4", "Speedo Route 7"] },
+    { "id": 20, "name": "Ghazi Chowk", "lat": 31.4550, "lng": 74.3735, "interchange": ["Speedo Route 24"] },
+    { "id": 21, "name": "Chungi Amar Sidhu", "lat": 31.4465, "lng": 74.3785, "interchange": ["Speedo Route 4", "Speedo Route 7"] },
+    { "id": 22, "name": "Kamahan", "lat": 31.4365, "lng": 74.3845, "interchange": [] },
+    { "id": 23, "name": "Atari Saroba", "lat": 31.4265, "lng": 74.3905, "interchange": [] },
+    { "id": 24, "name": "Nishtar Colony", "lat": 31.4165, "lng": 74.3965, "interchange": [] },
+    { "id": 25, "name": "Youhanabad", "lat": 31.4090, "lng": 74.4010, "interchange": [] },
+    { "id": 26, "name": "Dullu Khurd", "lat": 31.4015, "lng": 74.4055, "interchange": [] },
+    { "id": 27, "name": "Gajjumata Terminal", "lat": 31.3940, "lng": 74.4100, "interchange": [] }
+  ]
+}
