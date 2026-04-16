@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 
 class RouteCard extends StatelessWidget {
@@ -8,6 +8,7 @@ class RouteCard extends StatelessWidget {
   final bool isFastest;
   final bool isCheapest;
   final List<Map<String, dynamic>> segments;
+  final String destName;
   final VoidCallback onTap;
 
   const RouteCard({
@@ -15,6 +16,7 @@ class RouteCard extends StatelessWidget {
     required this.durationMins,
     required this.totalFarePk,
     required this.segments,
+    required this.destName,
     required this.onTap,
     this.isFastest = false,
     this.isCheapest = false,
@@ -22,6 +24,7 @@ class RouteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final String mode = segments.firstWhere((s) => s['type'] == 'Transit', orElse: () => segments[0])['mode'] ?? 'Walk';
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -31,15 +34,15 @@ class RouteCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isFastest
-                ? AppTheme.accentColor.withOpacity(0.5)
+                ? AppTheme.accentColor.withValues(alpha: 0.5)
                 : isCheapest
-                ? Colors.green.withOpacity(0.5)
+                ? Colors.green.withValues(alpha: 0.5)
                 : AppTheme.borderLight,
             width: (isFastest || isCheapest) ? 2 : 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -74,42 +77,90 @@ class RouteCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                Row(
                   children: [
-                    Text(
-                      'Rs. $totalFarePk',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textDark,
-                      ),
-                    ),
-                    if (isFastest || isCheapest)
-                      Container(
-                        margin: const EdgeInsets.only(top: 4),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isFastest
-                              ? AppTheme.accentColor.withOpacity(0.1)
-                              : Colors.green.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          isFastest ? 'FASTEST' : 'CHEAPEST',
-                          style: TextStyle(
-                            fontSize: 10,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Rs. $totalFarePk',
+                          style: const TextStyle(
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: isFastest
-                                ? AppTheme.accentColor
-                                : Colors.green[700],
-                            letterSpacing: 1,
+                            color: AppTheme.textDark,
                           ),
                         ),
-                      ),
+                        if (isFastest || isCheapest)
+                          Container(
+                            margin: const EdgeInsets.only(top: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isFastest
+                                  ? AppTheme.accentColor.withOpacity(0.1)
+                                  : Colors.green.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              isFastest ? 'FASTEST' : 'CHEAPEST',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: isFastest
+                                    ? AppTheme.accentColor
+                                    : Colors.green[700],
+                                letterSpacing: 1,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(width: 12),
+                    StatefulBuilder(
+                      builder: (context, setCardState) {
+                        // Generate a unique ID for this specific route option
+                        final String uniqueId = 'route_${mode}_${totalFarePk}_${durationMins}_${destName.hashCode}';
+                        
+                        return FutureBuilder<bool>(
+                          future: StorageService.isFavorite(uniqueId),
+                          builder: (context, snapshot) {
+                            bool isFav = snapshot.data ?? false;
+                            return IconButton(
+                              icon: Icon(
+                                isFav ? Icons.favorite : Icons.favorite_border,
+                                color: isFav ? Colors.red : AppTheme.textLight,
+                              ),
+                              onPressed: () async {
+                                final bool added = await StorageService.toggleFavorite(
+                                  {
+                                    'destination': destName,
+                                    'plan': {
+                                      'totalFare': totalFarePk,
+                                      'duration': durationMins,
+                                      'mode': mode,
+                                      'segments': segments,
+                                    }
+                                  },
+                                  uniqueId
+                                );
+                                setCardState(() {});
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(added ? 'Route added to favorites' : 'Route removed from favorites'),
+                                      duration: const Duration(seconds: 1),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
+                              },
+                            );
+                          }
+                        );
+                      }
+                    ),
                   ],
                 ),
               ],
@@ -146,13 +197,14 @@ class RouteCard extends StatelessWidget {
             ),
           );
         }
-      } else if (segment['type'] == 'Chingchi') {
+      } else if (segment['type'] == 'Chinchi' || segment['type'] == 'Chingchi') {
         timelineWidgets.add(
           _buildTimelineIcon(Icons.electric_rickshaw, AppTheme.accentColor),
         );
       } else {
         IconData icon = Icons.directions_bus;
-        if (segment['line']?.contains('Orange') ?? false) {
+        final String? line = segment['line'];
+        if (line != null && line.contains('Orange')) {
           icon = Icons.train;
         }
         timelineWidgets.add(
@@ -167,7 +219,7 @@ class RouteCard extends StatelessWidget {
                 Icon(icon, color: Colors.white, size: 14),
                 const SizedBox(width: 4),
                 Text(
-                  _getLineShortName(segment['line']),
+                  _getLineShortName(line),
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
@@ -208,13 +260,14 @@ class RouteCard extends StatelessWidget {
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
       ),
       child: Icon(icon, color: color, size: 16),
     );
   }
 
-  String _getLineShortName(String line) {
+  String _getLineShortName(String? line) {
+    if (line == null) return 'TR';
     if (line.contains('Metro')) return 'MB';
     if (line.contains('Orange')) return 'OL';
     if (line.contains('Speedo')) return line.replaceAll('Speedo ', '');

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
-// import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_theme.dart';
+import '../services/storage_service.dart';
 import '../widgets/main_drawer.dart';
 import 'journey_results_screen.dart';
-
+import 'map_explorer_screen.dart';
 import 'search_location_screen.dart';
+import 'timetable_screen.dart';
+import 'favourites_screen.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -14,66 +17,97 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Store the selected locations
+  late PageController _pageController;
+  int _currentIndex = 1;
+
   Map<String, dynamic>? _selectedOrigin;
   Map<String, dynamic>? _selectedDestination;
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  // static const CameraPosition _initialPosition = CameraPosition(
-  //   target: LatLng(31.5204, 74.3587), // Lahore, Pakistan
-  //   zoom: 12.0,
-  // );
-
   bool _includeChingchi = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _currentIndex, keepPage: true);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _onTabTapped(int index) {
+    setState(() {
+      _currentIndex = index;
+    });
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor:
-          Colors.transparent, // Transparent to show map beneath if needed
+      backgroundColor: AppTheme.white,
       drawer: const MainDrawer(),
-      body: Stack(
+      body: PageView(
+        controller: _pageController,
+        onPageChanged: (index) {
+          setState(() {
+            _currentIndex = index;
+          });
+        },
+        physics: const NeverScrollableScrollPhysics(), // Only navigate via BottomNav
         children: [
-          // Background Map Placeholder (Can be interactive later)
-          Container(
-            color: AppTheme.backgroundLight,
-            // Replace with GoogleMap when API keys are ready
-            // child: GoogleMap(
-            //   initialCameraPosition: _initialPosition,
-            //   zoomControlsEnabled: false,
-            // ),
-          ),
-
-          // Main Content Layer
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20.0,
-                vertical: 10.0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildHeader(),
-                  const SizedBox(height: 24),
-                  _buildSearchBars(),
-                  const SizedBox(height: 32),
-                  _buildTransitModes(),
-                  const SizedBox(height: 32),
-                  _buildRecentLocations(),
-                  const SizedBox(height: 24),
-                  _buildChingchiToggle(),
-                  const SizedBox(height: 32),
-                  _buildPlanJourneyButton(),
-                  const SizedBox(height: 40), // Bottom padding
-                ],
-              ),
-            ),
-          ),
+          const FavouritesScreen(),
+          _buildJourneyPlanner(),
+          const MapExplorerScreen(),
+          const ProfileScreen(),
         ],
       ),
-      bottomNavigationBar: _buildBottomNavigationBar(),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentIndex,
+        onTap: _onTabTapped,
+        type: BottomNavigationBarType.fixed,
+        selectedItemColor: AppTheme.primaryColor,
+        unselectedItemColor: AppTheme.textLight,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.favorite), label: 'Saved'),
+          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Plan'),
+          BottomNavigationBarItem(icon: Icon(Icons.map), label: 'Map'),
+          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJourneyPlanner() {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildHeader(),
+            const SizedBox(height: 24),
+            _buildSearchBars(),
+            const SizedBox(height: 32),
+            _buildTransitModes(),
+            const SizedBox(height: 32),
+            _buildRecentLocations(),
+            const SizedBox(height: 24),
+            _buildChingchiToggle(),
+            const SizedBox(height: 32),
+            _buildPlanJourneyButton(),
+            const SizedBox(height: 40),
+          ],
+        ),
+      ),
     );
   }
 
@@ -123,7 +157,7 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -165,9 +199,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               );
               if (result != null) {
+                final loc = result as Map<String, dynamic>;
                 setState(() {
-                  _selectedDestination = result as Map<String, dynamic>;
+                  _selectedDestination = loc;
                 });
+                await StorageService.saveRecentSearch(loc);
               }
             },
           ),
@@ -276,12 +312,12 @@ class _HomeScreenState extends State<HomeScreen> {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: isSelected
-                ? AppTheme.accentColor.withOpacity(0.1)
+                ? AppTheme.accentColor.withValues(alpha: 0.1)
                 : AppTheme.white,
             border: Border.all(
               color: isSelected
                   ? AppTheme.accentColor
-                  : AppTheme.borderLight.withOpacity(0.5),
+                  : AppTheme.borderLight.withValues(alpha: 0.5),
               width: isSelected ? 2 : 1,
             ),
           ),
@@ -301,45 +337,62 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildRecentLocations() {
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: StorageService.getRecentSearches(),
+      builder: (context, snapshot) {
+        final history = snapshot.data ?? [];
+        if (history.isEmpty) return const SizedBox.shrink();
+
+        return Column(
           children: [
-            const Text(
-              'RECENT LOCATIONS',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.textLight,
-                letterSpacing: 1,
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'RECENT LOCATIONS',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textLight,
+                    letterSpacing: 1,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {}, // Implement clear in StorageService if needed
+                  child: const Text(
+                    'Clear All',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            TextButton(
-              onPressed: () {},
-              child: const Text(
-                'Clear All',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryColor,
+            const SizedBox(height: 8),
+            ...history.map((item) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _selectedDestination = item;
+                  });
+                },
+                child: _buildRecentItem(
+                  item['name'] ?? 'Unknown',
+                  'Recently searched',
+                  Icons.access_time, // Clock icon per user request
                 ),
               ),
-            ),
+            )).toList(),
           ],
-        ),
-        const SizedBox(height: 8),
-        _buildRecentItem(
-          'Arfa Software Technology Park',
-          'Ferozepur Road, Lahore',
-        ),
-        const SizedBox(height: 12),
-        _buildRecentItem('Lahore Railway Station', 'Circular Rd, Walled City'),
-      ],
+        );
+      }
     );
   }
 
-  Widget _buildRecentItem(String title, String subtitle) {
+  Widget _buildRecentItem(String title, String subtitle, IconData icon) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -347,7 +400,7 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 5,
             offset: const Offset(0, 2),
           ),
@@ -355,7 +408,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.history, color: AppTheme.textLight),
+          Icon(icon, color: AppTheme.textLight),
+// ...
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -389,16 +443,16 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: AppTheme.accentColor.withOpacity(0.05),
+        color: AppTheme.accentColor.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.accentColor.withOpacity(0.2)),
+        border: Border.all(color: AppTheme.accentColor.withValues(alpha: 0.2)),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withOpacity(0.1),
+              color: AppTheme.primaryColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
             child: const Icon(
@@ -434,8 +488,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 _includeChingchi = val;
               });
             },
-            activeColor: AppTheme.primaryColor,
-            activeTrackColor: AppTheme.primaryColor.withOpacity(0.5),
+            activeThumbColor: AppTheme.primaryColor,
+            activeTrackColor: AppTheme.primaryColor.withValues(alpha: 0.5),
           ),
         ],
       ),
@@ -492,34 +546,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildBottomNavigationBar() {
-    return BottomNavigationBar(
-      type: BottomNavigationBarType.fixed,
-      selectedItemColor: AppTheme.primaryColor,
-      unselectedItemColor: AppTheme.textLight,
-      showSelectedLabels: true,
-      showUnselectedLabels: true,
-      currentIndex: 1, // 'Journey' tab
-      items: const [
-        BottomNavigationBarItem(
-          icon: Icon(Icons.favorite_border),
-          label: 'Favourites',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(
-            Icons.timeline,
-          ), // Approximation for the custom journey icon
-          label: 'Journey',
-        ),
-        BottomNavigationBarItem(icon: Icon(Icons.map_outlined), label: 'Map'),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.person_outline),
-          label: 'Profile',
-        ),
-      ],
     );
   }
 }

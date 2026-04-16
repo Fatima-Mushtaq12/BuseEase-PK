@@ -86,7 +86,7 @@ class _AdvancedOptionsSheetState extends State<AdvancedOptionsSheet> {
               Switch(
                 value: _showTicketPrices,
                 onChanged: (val) => setState(() => _showTicketPrices = val),
-                activeColor: AppTheme.primaryColor,
+                activeThumbColor: AppTheme.primaryColor,
               ),
             ],
           ),

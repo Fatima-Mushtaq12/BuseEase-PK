@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/route_card.dart';
 import '../widgets/advanced_options_sheet.dart';
-import 'timeline_screen.dart';
+import 'directions_screen.dart';
+import '../services/transit_data_service.dart';
 
 import '../services/routing_service.dart';
 
@@ -34,28 +35,22 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
   }
 
   Future<void> _fetchRoutes() async {
-    final originLat = widget.origin['lat'];
-    final originLng = widget.origin['lng'];
-    final destLat = widget.destination['lat'];
-    final destLng = widget.destination['lng'];
+    // Artificial delay for better UX
+    await Future.delayed(const Duration(milliseconds: 500));
 
-    final result = await RoutingService.getRoutes(
-      originLat,
-      originLng,
-      destLat,
-      destLng,
+    final results = TransitDataService.calculateDetailedPlans(
+      widget.origin['lat'] as double,
+      widget.origin['lng'] as double,
+      widget.destination,
     );
 
     if (mounted) {
-      if (result != null && result['routes'] != null) {
-        setState(() {
-          _routes = result['routes'];
-          _isLoading = false;
-        });
-      } else {
-        setState(() {
-          _isLoading = false;
-        });
+      setState(() {
+        _routes = results;
+        _isLoading = false;
+      });
+      
+      if (results.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Could not find a route between these locations.'),
@@ -188,38 +183,23 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
         final route = _routes[index];
         final isFastest = index == 0;
 
-        List<Map<String, dynamic>> uiSegments = [];
-        for (var segment in route['segments']) {
-          if (segment['type'] == 'Walking' || segment['type'] == 'Chingchi') {
-            uiSegments.add({
-              'type': segment['type'],
-              'duration_mins': segment['duration'].toDouble(),
-            });
-          } else {
-            // Determine color based on line type
-            Color dotColor = Colors.blue;
-            if (segment['line'] == 'Metro') dotColor = Colors.green;
-            if (segment['line'] == 'Orange Line') dotColor = Colors.orange;
-
-            uiSegments.add({
-              'type': 'Transit',
-              'line': segment['line'],
-              'color': dotColor,
-            });
-          }
-        }
-
         return Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: RouteCard(
-            durationMins: route['totalDurationMins'].round(),
+            durationMins: (route['totalDurationMins'] as num).round(),
             totalFarePk: route['totalFare'],
             isFastest: isFastest,
-            segments: uiSegments,
+            segments: List<Map<String, dynamic>>.from(route['segments']),
+            destName: widget.destination['name'],
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const TimelineScreen()),
+                MaterialPageRoute(
+                  builder: (context) => DirectionsScreen(
+                    destination: widget.destination['name'],
+                    plan: route,
+                  ),
+                ),
               );
             },
           ),
@@ -245,38 +225,23 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
         final route = sortedRoutes[index];
         final isCheapest = index == 0;
 
-        List<Map<String, dynamic>> uiSegments = [];
-        for (var segment in route['segments']) {
-          if (segment['type'] == 'Walking' || segment['type'] == 'Chingchi') {
-            uiSegments.add({
-              'type': segment['type'],
-              'duration_mins': segment['duration'].toDouble(),
-            });
-          } else {
-            // Determine color based on line type
-            Color dotColor = Colors.blue;
-            if (segment['line'] == 'Metro') dotColor = Colors.green;
-            if (segment['line'] == 'Orange Line') dotColor = Colors.orange;
-
-            uiSegments.add({
-              'type': 'Transit',
-              'line': segment['line'],
-              'color': dotColor,
-            });
-          }
-        }
-
         return Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: RouteCard(
-            durationMins: route['totalDurationMins'].round(),
+            durationMins: (route['totalDurationMins'] as num).round(),
             totalFarePk: route['totalFare'],
             isCheapest: isCheapest,
-            segments: uiSegments,
+            segments: List<Map<String, dynamic>>.from(route['segments']),
+            destName: widget.destination['name'],
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const TimelineScreen()),
+                MaterialPageRoute(
+                  builder: (context) => DirectionsScreen(
+                    destination: widget.destination['name'],
+                    plan: route,
+                  ),
+                ),
               );
             },
           ),

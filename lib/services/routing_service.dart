@@ -6,7 +6,10 @@ class RoutingService {
   // If running on a physical Android device bridging to localhost, use 10.0.2.2
   // For Windows desktop, localhost is fine. We will use the standard loopback for emulator.
   static const String _baseUrl =
-      'http://10.0.2.2:5001/busease-pk/us-central1/api/calculate-route';
+      'http://localhost:5001/busease-pk/us-central1/api/calculate-route';
+
+  static const String _chinchiFareUrl =
+      'http://localhost:5001/busease-pk/us-central1/api/chinchi/calculate-fare';
 
   static Future<Map<String, dynamic>?> getRoutes(
     double startLat,
@@ -36,6 +39,27 @@ class RoutingService {
       }
     } catch (e) {
       print('Network error fetching routes: $e');
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> getChinchiFare(Map<String, double> origin, Map<String, double> destination) async {
+    try {
+      final response = await http.post(
+        Uri.parse(_chinchiFareUrl),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({
+          'origin': origin,
+          'destination': destination,
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        return json.decode(response.body);
+      }
+      return null;
+    } catch (e) {
+      print('Error fetching Chinchi fare: $e');
       return null;
     }
   }

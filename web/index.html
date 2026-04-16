@@ -31,6 +31,47 @@
 
   <title>busease_pk</title>
   <link rel="manifest" href="manifest.json">
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDqgg5W1Ka1oDux9VsD3oJP6BWp3vuma1g&libraries=places"></script>
+  <script>
+    window.getPlacesSuggestions = function(query, lat, lng, radius) {
+      return new Promise((resolve, reject) => {
+        const service = new google.maps.places.AutocompleteService();
+        service.getPlacePredictions({
+          input: query,
+          location: new google.maps.LatLng(lat, lng),
+          radius: radius,
+          componentRestrictions: { country: 'pk' }
+        }, (predictions, status) => {
+          if (status !== google.maps.places.PlacesServiceStatus.OK && status !== google.maps.places.PlacesServiceStatus.ZERO_RESULTS) {
+            reject(status);
+            return;
+          }
+          resolve(predictions || []);
+        });
+      });
+    };
+
+    window.getPlaceByIDDetails = function(placeId) {
+      return new Promise((resolve, reject) => {
+        const div = document.createElement('div');
+        const service = new google.maps.places.PlacesService(div);
+        service.getDetails({
+          placeId: placeId,
+          fields: ['name', 'geometry']
+        }, (place, status) => {
+          if (status !== google.maps.places.PlacesServiceStatus.OK) {
+            reject(status);
+            return;
+          }
+          resolve({
+            name: place.name,
+            lat: place.geometry.location.lat(),
+            lng: place.geometry.location.lng()
+          });
+        });
+      });
+    };
+  </script>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>
