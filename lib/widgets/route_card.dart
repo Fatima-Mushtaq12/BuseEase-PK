@@ -25,8 +25,14 @@ class RouteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color badgeColor = _badgeColor();
-    final String mode = segments
-        .firstWhere((s) => s['type'] == 'Transit', orElse: () => segments.first)['line'] as String? ?? 'Walk';
+    // Avoid firstWhere — DDC runtime rejects the orElse callback type at runtime.
+    String mode = 'Walk';
+    for (final seg in segments) {
+      if (seg['type'] == 'Transit') {
+        mode = seg['line'] as String? ?? 'Walk';
+        break;
+      }
+    }
     final String uniqueId =
         'route_${mode}_${totalFarePkr}_${durationMins}_${destName.hashCode}';
 

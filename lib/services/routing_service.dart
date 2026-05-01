@@ -2,14 +2,22 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
 
+/// Result wrapper separating routing failures from network/server errors.
+class RouteResult {
+  final Map<String, dynamic>? data;
+  final String? error;
+  final bool isNetworkError;
+
+  const RouteResult({this.data, this.error, this.isNetworkError = false});
+}
+
 class RoutingService {
   static String get _baseUrl => '${AppConfig.apiBaseUrl}/calculate-route';
   static String get _chinchiFareUrl => '${AppConfig.apiBaseUrl}/chinchi/calculate-fare';
 
-  /// Returns a map with keys "fastest", "shortest", "cheapest", each containing
-  /// { duration_mins, total_fare_pkr, total_distance_km, segments[] }.
-  /// Returns null on network or server error.
-  static Future<Map<String, dynamic>?> getRoutes(
+  /// Returns a [RouteResult] with data (keys: fastest/shortest/cheapest) on
+  /// success, or an error message on failure.
+  static Future<RouteResult> getRoutes(
     double startLat,
     double startLng,
     double endLat,
@@ -30,16 +38,24 @@ class RoutingService {
           .timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
-        return json.decode(response.body) as Map<String, dynamic>;
+        final data = json.decode(response.body) as Map<String, dynamic>;
+        return RouteResult(data: data);
       } else {
         // ignore: avoid_print
         print('Backend routing error: ${response.statusCode} – ${response.body}');
-        return null;
+        return RouteResult(
+          error: 'Server error (${response.statusCode}). Check the backend is running.',
+          isNetworkError: false,
+        );
       }
     } catch (e) {
       // ignore: avoid_print
       print('Network error fetching routes: $e');
-      return null;
+      return RouteResult(
+        error: 'Cannot connect to backend. Make sure the dev server is running:\n'
+            '  node functions/dev_server.js',
+        isNetworkError: true,
+      );
     }
   }
 

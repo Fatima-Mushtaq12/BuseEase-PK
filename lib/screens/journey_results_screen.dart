@@ -29,6 +29,7 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
   Map<String, dynamic>? _shortest;
   Map<String, dynamic>? _cheapest;
   bool _isLoading = true;
+  bool _isNetworkError = false;
   String? _errorMessage;
 
   @override
@@ -49,20 +50,24 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
 
     if (!mounted) return;
 
-    if (result != null &&
-        (result['fastest'] != null ||
-            result['shortest'] != null ||
-            result['cheapest'] != null)) {
+    final data = result.data;
+    if (data != null &&
+        (data['fastest'] != null ||
+            data['shortest'] != null ||
+            data['cheapest'] != null)) {
       setState(() {
-        _fastest  = result['fastest']  as Map<String, dynamic>?;
-        _shortest = result['shortest'] as Map<String, dynamic>?;
-        _cheapest = result['cheapest'] as Map<String, dynamic>?;
+        _fastest  = data['fastest']  as Map<String, dynamic>?;
+        _shortest = data['shortest'] as Map<String, dynamic>?;
+        _cheapest = data['cheapest'] as Map<String, dynamic>?;
         _isLoading = false;
       });
     } else {
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Could not find a route between these locations.';
+        _isNetworkError = result.isNetworkError;
+        _errorMessage = result.error ??
+            'No route found between these locations.\n'
+            'Try selecting points closer to transit stops.';
       });
     }
   }
@@ -310,29 +315,61 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              Icons.route_outlined,
+              _isNetworkError ? Icons.cloud_off_outlined : Icons.route_outlined,
               size: 64,
-              color: AppTheme.textLight.withValues(alpha: 0.5),
+              color: (_isNetworkError ? Colors.red : AppTheme.textLight)
+                  .withValues(alpha: 0.6),
             ),
             const SizedBox(height: 16),
             Text(
+              _isNetworkError ? 'Backend Not Reachable' : 'No Route Found',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: _isNetworkError ? Colors.red[700] : AppTheme.textDark,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
               _errorMessage ?? 'Something went wrong.',
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 16, color: AppTheme.textLight),
+              style: const TextStyle(fontSize: 14, color: AppTheme.textLight),
             ),
+            if (_isNetworkError) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey[300]!),
+                ),
+                child: const Text(
+                  'node functions/dev_server.js',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                    color: Colors.black87,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
-            ElevatedButton(
+            ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryColor,
               ),
+              icon: const Icon(Icons.refresh, color: Colors.white),
+              label: const Text('Retry', style: TextStyle(color: Colors.white)),
               onPressed: () {
                 setState(() {
                   _isLoading = true;
                   _errorMessage = null;
+                  _isNetworkError = false;
                 });
                 _fetchRoutes();
               },
-              child: const Text('Retry', style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
