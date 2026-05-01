@@ -21,7 +21,7 @@ class ChingchiSuggestion extends StatelessWidget {
         border: Border.all(color: Colors.amber[400]!),
         boxShadow: [
           BoxShadow(
-            color: Colors.amber.withOpacity(0.1),
+            color: Colors.amber.withValues(alpha: 0.1),
             blurRadius: 8,
             offset: const Offset(0, 4),
           ),

@@ -86,7 +86,7 @@ class _AdvancedOptionsSheetState extends State<AdvancedOptionsSheet> {
               Switch(
                 value: _showTicketPrices,
                 onChanged: (val) => setState(() => _showTicketPrices = val),
-                activeColor: AppTheme.primaryColor,
+                activeThumbColor: AppTheme.primaryColor,
               ),
             ],
           ),
@@ -123,7 +123,11 @@ class _AdvancedOptionsSheetState extends State<AdvancedOptionsSheet> {
     void Function(bool?) onChanged,
   ) {
     return Theme(
-      data: ThemeData(unselectedWidgetColor: AppTheme.borderLight),
+      data: ThemeData(
+        checkboxTheme: CheckboxThemeData(
+          side: const BorderSide(color: AppTheme.borderLight, width: 2),
+        ),
+      ),
       child: CheckboxListTile(
         title: Text(
           title,

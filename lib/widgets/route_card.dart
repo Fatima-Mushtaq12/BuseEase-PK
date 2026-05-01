@@ -1,27 +1,28 @@
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../theme/app_theme.dart';
 
 class RouteCard extends StatelessWidget {
   final int durationMins;
-  final int totalFarePk;
-  final bool isFastest;
-  final bool isCheapest;
+  final int totalFarePkr;
+  final double totalDistanceKm;
+  final String badge; // e.g. 'FASTEST', 'CHEAPEST', 'SHORTEST'
   final List<Map<String, dynamic>> segments;
   final VoidCallback onTap;
 
   const RouteCard({
     super.key,
     required this.durationMins,
-    required this.totalFarePk,
+    required this.totalFarePkr,
     required this.segments,
     required this.onTap,
-    this.isFastest = false,
-    this.isCheapest = false,
+    this.badge = '',
+    this.totalDistanceKm = 0,
   });
 
   @override
   Widget build(BuildContext context) {
+    final Color badgeColor = _badgeColor();
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -30,16 +31,12 @@ class RouteCard extends StatelessWidget {
           color: AppTheme.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isFastest
-                ? AppTheme.accentColor.withOpacity(0.5)
-                : isCheapest
-                ? Colors.green.withOpacity(0.5)
-                : AppTheme.borderLight,
-            width: (isFastest || isCheapest) ? 2 : 1,
+            color: badge.isNotEmpty ? badgeColor.withValues(alpha: 0.4) : AppTheme.borderLight,
+            width: badge.isNotEmpty ? 2 : 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -48,9 +45,12 @@ class RouteCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Header row: duration + fare + badge
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                // Duration
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
@@ -58,7 +58,7 @@ class RouteCard extends StatelessWidget {
                     Text(
                       '$durationMins',
                       style: const TextStyle(
-                        fontSize: 28,
+                        fontSize: 32,
                         fontWeight: FontWeight.bold,
                         color: AppTheme.primaryColor,
                       ),
@@ -72,40 +72,41 @@ class RouteCard extends StatelessWidget {
                         fontWeight: FontWeight.w500,
                       ),
                     ),
+                    if (totalDistanceKm > 0) ...[
+                      const SizedBox(width: 10),
+                      Text(
+                        '${totalDistanceKm.toStringAsFixed(1)} km',
+                        style: const TextStyle(fontSize: 13, color: AppTheme.textLight),
+                      ),
+                    ],
                   ],
                 ),
+                // Fare + badge
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      'Rs. $totalFarePk',
+                      'Rs. $totalFarePkr',
                       style: const TextStyle(
-                        fontSize: 18,
+                        fontSize: 20,
                         fontWeight: FontWeight.bold,
                         color: AppTheme.textDark,
                       ),
                     ),
-                    if (isFastest || isCheapest)
+                    if (badge.isNotEmpty)
                       Container(
                         margin: const EdgeInsets.only(top: 4),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: isFastest
-                              ? AppTheme.accentColor.withOpacity(0.1)
-                              : Colors.green.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(4),
+                          color: badgeColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          isFastest ? 'FASTEST' : 'CHEAPEST',
+                          badge,
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: isFastest
-                                ? AppTheme.accentColor
-                                : Colors.green[700],
+                            color: badgeColor,
                             letterSpacing: 1,
                           ),
                         ),
@@ -114,110 +115,148 @@ class RouteCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             const Divider(height: 1),
-            const SizedBox(height: 16),
-            _buildTimeline(),
+            const SizedBox(height: 14),
+            // Horizontal transit timeline strip
+            _buildTransitStrip(),
+            const SizedBox(height: 10),
+            // "View details" hint
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text(
+                  'View step-by-step',
+                  style: TextStyle(fontSize: 12, color: AppTheme.accentColor),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right, size: 16, color: AppTheme.accentColor),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildTimeline() {
-    List<Widget> timelineWidgets = [];
+  Color _badgeColor() {
+    switch (badge) {
+      case 'FASTEST':
+        return AppTheme.accentColor;
+      case 'CHEAPEST':
+        return Colors.green[700]!;
+      case 'SHORTEST':
+        return Colors.indigo;
+      default:
+        return AppTheme.primaryColor;
+    }
+  }
+
+  Widget _buildTransitStrip() {
+    final List<Widget> items = [];
 
     for (int i = 0; i < segments.length; i++) {
-      final segment = segments[i];
+      final seg = segments[i];
+      final type = seg['type'] as String;
 
-      if (segment['type'] == 'Walking') {
-        timelineWidgets.add(
-          _buildTimelineIcon(Icons.directions_walk, Colors.grey[600]!),
-        );
-        if (segment['duration_mins'] != null && segment['duration_mins'] > 5) {
-          // If walk is long, optionally hint it
-          timelineWidgets.add(
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: Text(
-                '${segment['duration_mins']}m',
-                style: TextStyle(fontSize: 10, color: Colors.grey[600]),
-              ),
-            ),
-          );
-        }
-      } else if (segment['type'] == 'Chingchi') {
-        timelineWidgets.add(
-          _buildTimelineIcon(Icons.electric_rickshaw, AppTheme.accentColor),
-        );
+      if (type == 'Walking' || type == 'Transfer') {
+        items.add(_pillWalk(seg['duration_mins'] as double));
+      } else if (type == 'Chingchi') {
+        items.add(_pillChingchi(seg['duration_mins'] as double));
       } else {
-        IconData icon = Icons.directions_bus;
-        if (segment['line']?.contains('Orange') ?? false) {
-          icon = Icons.train;
-        }
-        timelineWidgets.add(
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: segment['color'] ?? AppTheme.primaryColor,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Icon(icon, color: Colors.white, size: 14),
-                const SizedBox(width: 4),
-                Text(
-                  _getLineShortName(segment['line']),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
+        // Transit
+        items.add(_pillTransit(
+          line: seg['line'] as String,
+          color: seg['color'] as Color? ?? AppTheme.primaryColor,
+        ));
       }
 
       if (i < segments.length - 1) {
-        timelineWidgets.add(
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 6),
-            child: Icon(
-              Icons.chevron_right,
-              size: 16,
-              color: AppTheme.borderLight,
-            ),
-          ),
-        );
+        items.add(const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4),
+          child: Icon(Icons.chevron_right, size: 14, color: AppTheme.borderLight),
+        ));
       }
     }
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: timelineWidgets,
-      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: items),
     );
   }
 
-  Widget _buildTimelineIcon(IconData icon, Color color) {
+  Widget _pillTransit({required String line, required Color color}) {
+    final icon = line.contains('Orange') ? Icons.train : Icons.directions_bus;
     return Container(
-      padding: const EdgeInsets.all(6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color.withOpacity(0.1),
+        color: color,
+        borderRadius: BorderRadius.circular(8),
       ),
-      child: Icon(icon, color: color, size: 16),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 13),
+          const SizedBox(width: 4),
+          Text(
+            _shortName(line),
+            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
     );
   }
 
-  String _getLineShortName(String line) {
-    if (line.contains('Metro')) return 'MB';
+  Widget _pillWalk(double durationMins) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.grey[200],
+          ),
+          child: Icon(Icons.directions_walk, color: Colors.grey[600], size: 14),
+        ),
+        if (durationMins >= 5)
+          Padding(
+            padding: const EdgeInsets.only(left: 3),
+            child: Text(
+              '${durationMins.round()}m',
+              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _pillChingchi(double durationMins) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.amber[100],
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.amber[400]!),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.electric_rickshaw, color: Colors.amber[800], size: 13),
+          const SizedBox(width: 4),
+          Text(
+            '${durationMins.round()}m',
+            style: TextStyle(color: Colors.amber[900], fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _shortName(String line) {
+    if (line.contains('Metro')) return 'Metro';
     if (line.contains('Orange')) return 'OL';
-    if (line.contains('Speedo')) return line.replaceAll('Speedo ', '');
+    if (line.startsWith('Speedo ')) return line.substring(7); // e.g. "Speedo FRT11" → "FRT11"
     return line;
   }
 }

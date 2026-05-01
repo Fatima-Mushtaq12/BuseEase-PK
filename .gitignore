@@ -48,3 +48,10 @@ functions/node_modules/
 package-lock.json
 functions/package-lock.json
 local_server.js
+
+# Firebase environment files — contain API keys, never commit
+functions/.env.local
+functions/.env
+.env
+.env.local
+lib/firebase_options.dart

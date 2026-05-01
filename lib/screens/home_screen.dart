@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-// import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/main_drawer.dart';
 import 'journey_results_screen.dart';
-
+import 'map_explorer_screen.dart';
 import 'search_location_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -14,44 +13,26 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Store the selected locations
   Map<String, dynamic>? _selectedOrigin;
   Map<String, dynamic>? _selectedDestination;
+  bool _includeChingchi = false;
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  // static const CameraPosition _initialPosition = CameraPosition(
-  //   target: LatLng(31.5204, 74.3587), // Lahore, Pakistan
-  //   zoom: 12.0,
-  // );
-
-  bool _includeChingchi = false;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor:
-          Colors.transparent, // Transparent to show map beneath if needed
+      backgroundColor: AppTheme.backgroundLight,
       drawer: const MainDrawer(),
       body: Stack(
         children: [
-          // Background Map Placeholder (Can be interactive later)
-          Container(
-            color: AppTheme.backgroundLight,
-            // Replace with GoogleMap when API keys are ready
-            // child: GoogleMap(
-            //   initialCameraPosition: _initialPosition,
-            //   zoomControlsEnabled: false,
-            // ),
-          ),
+          // Map placeholder — swap with GoogleMap(...) once Maps SDK is configured
+          Container(color: AppTheme.backgroundLight),
 
-          // Main Content Layer
           SafeArea(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20.0,
-                vertical: 10.0,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -66,7 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   _buildChingchiToggle(),
                   const SizedBox(height: 32),
                   _buildPlanJourneyButton(),
-                  const SizedBox(height: 40), // Bottom padding
+                  const SizedBox(height: 40),
                 ],
               ),
             ),
@@ -76,6 +57,8 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar: _buildBottomNavigationBar(),
     );
   }
+
+  // ── Header ──────────────────────────────────────────────────────────────────
 
   Widget _buildHeader() {
     return Row(
@@ -108,13 +91,13 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         IconButton(
           icon: const Icon(Icons.settings, color: AppTheme.textDark),
-          onPressed: () {
-            _scaffoldKey.currentState?.openDrawer();
-          },
+          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
       ],
     );
   }
+
+  // ── Search bars ─────────────────────────────────────────────────────────────
 
   Widget _buildSearchBars() {
     return Container(
@@ -123,7 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -131,44 +114,36 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Column(
         children: [
-          _buildInteractiveSearchField(
+          _buildSearchField(
             label: 'FROM',
             value: _selectedOrigin?['name'] ?? 'Where are you?',
             icon: Icons.my_location,
             iconColor: AppTheme.primaryColor,
             onTap: () async {
-              final result = await Navigator.push(
+              final result = await Navigator.push<Map<String, dynamic>>(
                 context,
                 MaterialPageRoute(
                   builder: (_) => const LocationSearchScreen(label: 'Origin'),
                 ),
               );
-              if (result != null) {
-                setState(() {
-                  _selectedOrigin = result as Map<String, dynamic>;
-                });
-              }
+              if (result != null) setState(() => _selectedOrigin = result);
             },
           ),
           const Divider(height: 1, thickness: 1, color: AppTheme.borderLight),
-          _buildInteractiveSearchField(
+          _buildSearchField(
             label: 'TO',
             value: _selectedDestination?['name'] ?? 'Where to?',
             icon: Icons.location_on,
             iconColor: AppTheme.textLight,
             onTap: () async {
-              final result = await Navigator.push(
+              final result = await Navigator.push<Map<String, dynamic>>(
                 context,
                 MaterialPageRoute(
                   builder: (_) =>
                       const LocationSearchScreen(label: 'Destination'),
                 ),
               );
-              if (result != null) {
-                setState(() {
-                  _selectedDestination = result as Map<String, dynamic>;
-                });
-              }
+              if (result != null) setState(() => _selectedDestination = result);
             },
           ),
         ],
@@ -176,18 +151,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildInteractiveSearchField({
+  Widget _buildSearchField({
     required String label,
     required String value,
     required IconData icon,
     required Color iconColor,
     required VoidCallback onTap,
   }) {
+    final isPlaceholder = value.startsWith('Where');
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.all(16),
         child: Stack(
           clipBehavior: Clip.none,
           children: [
@@ -200,10 +176,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     value,
                     style: TextStyle(
                       fontSize: 16,
-                      color: value.contains('Where')
+                      color: isPlaceholder
                           ? AppTheme.textLight
                           : AppTheme.textDark,
-                      fontWeight: value.contains('Where')
+                      fontWeight: isPlaceholder
                           ? FontWeight.normal
                           : FontWeight.w500,
                     ),
@@ -234,6 +210,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // ── Transit mode icons ───────────────────────────────────────────────────────
+
   Widget _buildTransitModes() {
     return Column(
       children: [
@@ -250,13 +228,13 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            _buildModeIcon(Icons.directions_bus, 'Metro', isSelected: false),
+            _buildModeIcon(Icons.directions_bus, 'Metro'),
             _buildModeIcon(
               Icons.directions_bus_filled,
               'Speedo',
               isSelected: true,
             ),
-            _buildModeIcon(Icons.train, 'Orange', isSelected: false),
+            _buildModeIcon(Icons.train, 'Orange'),
           ],
         ),
       ],
@@ -276,12 +254,12 @@ class _HomeScreenState extends State<HomeScreen> {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: isSelected
-                ? AppTheme.accentColor.withOpacity(0.1)
+                ? AppTheme.accentColor.withValues(alpha: 0.1)
                 : AppTheme.white,
             border: Border.all(
               color: isSelected
                   ? AppTheme.accentColor
-                  : AppTheme.borderLight.withOpacity(0.5),
+                  : AppTheme.borderLight.withValues(alpha: 0.5),
               width: isSelected ? 2 : 1,
             ),
           ),
@@ -299,6 +277,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     );
   }
+
+  // ── Recent locations ─────────────────────────────────────────────────────────
 
   Widget _buildRecentLocations() {
     return Column(
@@ -347,7 +327,7 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 5,
             offset: const Offset(0, 2),
           ),
@@ -385,20 +365,22 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // ── Chingchi toggle ──────────────────────────────────────────────────────────
+
   Widget _buildChingchiToggle() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: AppTheme.accentColor.withOpacity(0.05),
+        color: AppTheme.accentColor.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.accentColor.withOpacity(0.2)),
+        border: Border.all(color: AppTheme.accentColor.withValues(alpha: 0.2)),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withOpacity(0.1),
+              color: AppTheme.primaryColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
             child: const Icon(
@@ -407,11 +389,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(width: 16),
-          Expanded(
+          const Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Include Chingchi',
                   style: TextStyle(
                     fontSize: 16,
@@ -419,8 +401,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: AppTheme.primaryColor,
                   ),
                 ),
-                const SizedBox(height: 2),
-                const Text(
+                SizedBox(height: 2),
+                Text(
                   'Last-mile connectivity',
                   style: TextStyle(fontSize: 12, color: AppTheme.textLight),
                 ),
@@ -429,18 +411,16 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           Switch(
             value: _includeChingchi,
-            onChanged: (val) {
-              setState(() {
-                _includeChingchi = val;
-              });
-            },
-            activeColor: AppTheme.primaryColor,
-            activeTrackColor: AppTheme.primaryColor.withOpacity(0.5),
+            onChanged: (val) => setState(() => _includeChingchi = val),
+            activeThumbColor: AppTheme.primaryColor,
+            activeTrackColor: AppTheme.primaryColor.withValues(alpha: 0.4),
           ),
         ],
       ),
     );
   }
+
+  // ── Plan Journey button ──────────────────────────────────────────────────────
 
   Widget _buildPlanJourneyButton() {
     return SizedBox(
@@ -465,21 +445,21 @@ class _HomeScreenState extends State<HomeScreen> {
             );
             return;
           }
-
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => JourneyResultsScreen(
+              builder: (_) => JourneyResultsScreen(
                 origin: _selectedOrigin!,
                 destination: _selectedDestination!,
+                chingchiEnabled: _includeChingchi,
               ),
             ),
           );
         },
-        child: Row(
+        child: const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text(
+            Text(
               'Plan Journey',
               style: TextStyle(
                 fontSize: 18,
@@ -487,13 +467,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: Colors.white,
               ),
             ),
-            const SizedBox(width: 8),
-            const Icon(Icons.arrow_forward, color: Colors.white),
+            SizedBox(width: 8),
+            Icon(Icons.arrow_forward, color: Colors.white),
           ],
         ),
       ),
     );
   }
+
+  // ── Bottom nav ───────────────────────────────────────────────────────────────
 
   Widget _buildBottomNavigationBar() {
     return BottomNavigationBar(
@@ -502,18 +484,21 @@ class _HomeScreenState extends State<HomeScreen> {
       unselectedItemColor: AppTheme.textLight,
       showSelectedLabels: true,
       showUnselectedLabels: true,
-      currentIndex: 1, // 'Journey' tab
+      currentIndex: 1,
+      onTap: (index) {
+        if (index == 2) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const MapExplorerScreen()),
+          );
+        }
+      },
       items: const [
         BottomNavigationBarItem(
           icon: Icon(Icons.favorite_border),
           label: 'Favourites',
         ),
-        BottomNavigationBarItem(
-          icon: Icon(
-            Icons.timeline,
-          ), // Approximation for the custom journey icon
-          label: 'Journey',
-        ),
+        BottomNavigationBarItem(icon: Icon(Icons.timeline), label: 'Journey'),
         BottomNavigationBarItem(icon: Icon(Icons.map_outlined), label: 'Map'),
         BottomNavigationBarItem(
           icon: Icon(Icons.person_outline),

@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html>
+
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -27,12 +28,21 @@
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" href="favicon.png" />
 
   <title>busease_pk</title>
   <link rel="manifest" href="manifest.json">
+
+  <!--
+    Required by google_maps_flutter_web.
+    Replace YOUR_MAPS_JS_API_KEY with the key from Google Cloud Console
+    (enable "Maps JavaScript API" for it, and restrict it to your domain).
+  -->
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCiOQi38zBz59cAUdCWI3Bi_JYXlI-nynI"></script>
 </head>
+
 <body>
   <script src="flutter_bootstrap.js" async></script>
 </body>
+
 </html>

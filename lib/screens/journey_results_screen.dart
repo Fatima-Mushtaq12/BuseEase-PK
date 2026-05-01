@@ -3,17 +3,18 @@ import '../theme/app_theme.dart';
 import '../widgets/route_card.dart';
 import '../widgets/advanced_options_sheet.dart';
 import 'timeline_screen.dart';
-
 import '../services/routing_service.dart';
 
 class JourneyResultsScreen extends StatefulWidget {
   final Map<String, dynamic> origin;
   final Map<String, dynamic> destination;
+  final bool chingchiEnabled;
 
   const JourneyResultsScreen({
     super.key,
     required this.origin,
     required this.destination,
+    this.chingchiEnabled = true,
   });
 
   @override
@@ -23,45 +24,46 @@ class JourneyResultsScreen extends StatefulWidget {
 class _JourneyResultsScreenState extends State<JourneyResultsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  List<dynamic> _routes = [];
+
+  Map<String, dynamic>? _fastest;
+  Map<String, dynamic>? _shortest;
+  Map<String, dynamic>? _cheapest;
   bool _isLoading = true;
+  String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _fetchRoutes();
   }
 
   Future<void> _fetchRoutes() async {
-    final originLat = widget.origin['lat'];
-    final originLng = widget.origin['lng'];
-    final destLat = widget.destination['lat'];
-    final destLng = widget.destination['lng'];
-
     final result = await RoutingService.getRoutes(
-      originLat,
-      originLng,
-      destLat,
-      destLng,
+      (widget.origin['lat'] as num).toDouble(),
+      (widget.origin['lng'] as num).toDouble(),
+      (widget.destination['lat'] as num).toDouble(),
+      (widget.destination['lng'] as num).toDouble(),
+      chingchiEnabled: widget.chingchiEnabled,
     );
 
-    if (mounted) {
-      if (result != null && result['routes'] != null) {
-        setState(() {
-          _routes = result['routes'];
-          _isLoading = false;
-        });
-      } else {
-        setState(() {
-          _isLoading = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not find a route between these locations.'),
-          ),
-        );
-      }
+    if (!mounted) return;
+
+    if (result != null &&
+        (result['fastest'] != null ||
+            result['shortest'] != null ||
+            result['cheapest'] != null)) {
+      setState(() {
+        _fastest  = result['fastest']  as Map<String, dynamic>?;
+        _shortest = result['shortest'] as Map<String, dynamic>?;
+        _cheapest = result['cheapest'] as Map<String, dynamic>?;
+        _isLoading = false;
+      });
+    } else {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = 'Could not find a route between these locations.';
+      });
     }
   }
 
@@ -76,9 +78,11 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => const AdvancedOptionsSheet(),
+      builder: (_) => const AdvancedOptionsSheet(),
     );
   }
+
+  // ── Build ────────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -89,19 +93,27 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
           ? const Center(
               child: CircularProgressIndicator(color: AppTheme.primaryColor),
             )
-          : Column(
-              children: [
-                _buildTabBar(),
-                Expanded(
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [_buildFastestRoutes(), _buildCheapestRoutes()],
-                  ),
+          : _errorMessage != null
+              ? _buildError()
+              : Column(
+                  children: [
+                    _buildTabBar(),
+                    Expanded(
+                      child: TabBarView(
+                        controller: _tabController,
+                        children: [
+                          _buildRouteTab(_fastest,  badge: 'FASTEST'),
+                          _buildRouteTab(_shortest, badge: 'SHORTEST'),
+                          _buildRouteTab(_cheapest, badge: 'CHEAPEST'),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
     );
   }
+
+  // ── AppBar ───────────────────────────────────────────────────────────────────
 
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
@@ -122,13 +134,14 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           Text(
             '${widget.origin['name']} → ${widget.destination['name']}',
             style: TextStyle(
-              color: Colors.white.withOpacity(0.8),
-              fontSize: 13,
+              color: Colors.white.withValues(alpha: 0.8),
+              fontSize: 12,
             ),
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -140,6 +153,8 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
       ],
     );
   }
+
+  // ── Tab bar ──────────────────────────────────────────────────────────────────
 
   Widget _buildTabBar() {
     return Container(
@@ -153,21 +168,34 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
         tabs: const [
           Tab(
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.flash_on, size: 18),
-                SizedBox(width: 8),
-                Text('Fastest', style: TextStyle(fontWeight: FontWeight.bold)),
+                Icon(Icons.flash_on, size: 16),
+                SizedBox(width: 4),
+                Text('Fastest',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
               ],
             ),
           ),
           Tab(
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.savings, size: 18),
-                SizedBox(width: 8),
-                Text('Cheapest', style: TextStyle(fontWeight: FontWeight.bold)),
+                Icon(Icons.straighten, size: 16),
+                SizedBox(width: 4),
+                Text('Shortest',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              ],
+            ),
+          ),
+          Tab(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.savings, size: 16),
+                SizedBox(width: 4),
+                Text('Cheapest',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
               ],
             ),
           ),
@@ -176,112 +204,138 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
     );
   }
 
-  Widget _buildFastestRoutes() {
-    if (_routes.isEmpty) {
-      return const Center(child: Text('No route options found.'));
+  // ── Route tab ────────────────────────────────────────────────────────────────
+
+  Widget _buildRouteTab(Map<String, dynamic>? route, {required String badge}) {
+    if (route == null) {
+      return const Center(child: Text('No route available for this option.'));
     }
 
-    return ListView.builder(
+    final rawSegments = route['segments'] as List<dynamic>;
+    final uiSegments  = _toUiSegments(rawSegments);
+
+    return ListView(
       padding: const EdgeInsets.all(16),
-      itemCount: _routes.length,
-      itemBuilder: (context, index) {
-        final route = _routes[index];
-        final isFastest = index == 0;
-
-        List<Map<String, dynamic>> uiSegments = [];
-        for (var segment in route['segments']) {
-          if (segment['type'] == 'Walking' || segment['type'] == 'Chingchi') {
-            uiSegments.add({
-              'type': segment['type'],
-              'duration_mins': segment['duration'].toDouble(),
-            });
-          } else {
-            // Determine color based on line type
-            Color dotColor = Colors.blue;
-            if (segment['line'] == 'Metro') dotColor = Colors.green;
-            if (segment['line'] == 'Orange Line') dotColor = Colors.orange;
-
-            uiSegments.add({
-              'type': 'Transit',
-              'line': segment['line'],
-              'color': dotColor,
-            });
-          }
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: RouteCard(
-            durationMins: route['totalDurationMins'].round(),
-            totalFarePk: route['totalFare'],
-            isFastest: isFastest,
-            segments: uiSegments,
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const TimelineScreen()),
-              );
-            },
-          ),
-        );
-      },
+      children: [
+        RouteCard(
+          durationMins:    (route['duration_mins']     as num).round(),
+          totalFarePkr:    (route['total_fare_pkr']    as num).round(),
+          totalDistanceKm: (route['total_distance_km'] as num? ?? 0).toDouble(),
+          badge:    badge,
+          segments: uiSegments,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => TimelineScreen(
+                  segments:        rawSegments,
+                  originName:      widget.origin['name']      as String,
+                  destinationName: widget.destination['name'] as String,
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        _buildChingchiNote(rawSegments),
+      ],
     );
   }
 
-  Widget _buildCheapestRoutes() {
-    if (_routes.isEmpty) {
-      return const Center(child: Text('No route options found.'));
-    }
+  List<Map<String, dynamic>> _toUiSegments(List<dynamic> raw) {
+    return raw.map((seg) {
+      final s    = seg as Map<String, dynamic>;
+      final type = s['type']    as String;
+      final line = s['line']    as String? ?? '';
+      final dur  = (s['duration_mins'] as num?)?.toDouble() ?? 0.0;
 
-    // Sort by fare for cheapest tab
-    final sortedRoutes = List.from(
-      _routes,
-    )..sort((a, b) => (a['totalFare'] as int).compareTo(b['totalFare'] as int));
+      if (type == 'Walking' || type == 'Transfer') {
+        return {'type': 'Walking', 'duration_mins': dur};
+      }
+      if (type == 'Chingchi') {
+        return {'type': 'Chingchi', 'duration_mins': dur};
+      }
+      return {
+        'type': 'Transit',
+        'line': line,
+        'color': _lineColor(line),
+        'duration_mins': dur,
+      };
+    }).toList();
+  }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: sortedRoutes.length,
-      itemBuilder: (context, index) {
-        final route = sortedRoutes[index];
-        final isCheapest = index == 0;
+  Color _lineColor(String line) {
+    if (line.contains('Orange'))  return Colors.deepOrange;
+    if (line.contains('Metro'))   return const Color(0xFF2E7D32);
+    if (line.contains('Speedo'))  return const Color(0xFF1565C0);
+    if (line.contains('Chingchi')) return Colors.amber[800]!;
+    return AppTheme.primaryColor;
+  }
 
-        List<Map<String, dynamic>> uiSegments = [];
-        for (var segment in route['segments']) {
-          if (segment['type'] == 'Walking' || segment['type'] == 'Chingchi') {
-            uiSegments.add({
-              'type': segment['type'],
-              'duration_mins': segment['duration'].toDouble(),
-            });
-          } else {
-            // Determine color based on line type
-            Color dotColor = Colors.blue;
-            if (segment['line'] == 'Metro') dotColor = Colors.green;
-            if (segment['line'] == 'Orange Line') dotColor = Colors.orange;
+  Widget _buildChingchiNote(List<dynamic> segments) {
+    final hasChingchi =
+        segments.any((s) => (s as Map<String, dynamic>)['type'] == 'Chingchi');
+    if (!hasChingchi) return const SizedBox.shrink();
 
-            uiSegments.add({
-              'type': 'Transit',
-              'line': segment['line'],
-              'color': dotColor,
-            });
-          }
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: RouteCard(
-            durationMins: route['totalDurationMins'].round(),
-            totalFarePk: route['totalFare'],
-            isCheapest: isCheapest,
-            segments: uiSegments,
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const TimelineScreen()),
-              );
-            },
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.amber.shade200),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.electric_rickshaw, color: Colors.amber[800], size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'This route includes a Chingchi rickshaw for last-mile connectivity.',
+              style: TextStyle(fontSize: 13, color: Colors.amber[900]),
+            ),
           ),
-        );
-      },
+        ],
+      ),
+    );
+  }
+
+  // ── Error state ──────────────────────────────────────────────────────────────
+
+  Widget _buildError() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.route_outlined,
+              size: 64,
+              color: AppTheme.textLight.withValues(alpha: 0.5),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              _errorMessage ?? 'Something went wrong.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, color: AppTheme.textLight),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+              ),
+              onPressed: () {
+                setState(() {
+                  _isLoading = true;
+                  _errorMessage = null;
+                });
+                _fetchRoutes();
+              },
+              child: const Text('Retry', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "792491527998",
+    "project_id": "buseasepk",
+    "storage_bucket": "buseasepk.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:792491527998:android:45a0d1a8bd4c479d9d666f",
+        "android_client_info": {
+          "package_name": "com.example.busease_pk"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAWUiPfDzirbV2ZnJ24cv358Wr-7-DknqA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
