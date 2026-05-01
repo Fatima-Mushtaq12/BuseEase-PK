@@ -23,12 +23,6 @@ try {
 
 /**
  * Read the Google Maps API key from the environment.
- * Set it via the Firebase CLI before deploying:
- *
- *   firebase functions:config:set maps.api_key="AIza..."
- *   # or with the newer dotenv approach, add to functions/.env:
- *   GOOGLE_MAPS_API_KEY=AIza...
- *
  * For local emulator, add to functions/.env.local:
  *   GOOGLE_MAPS_API_KEY=AIza...
  */
@@ -84,8 +78,6 @@ app.post('/calculate-route', (req, res) => {
 // ── GET /location/autocomplete ────────────────────────────────────────────────
 // Query:   ?query=<user input>
 // Returns: Array<{ description, placeId, main_text, secondary_text }>
-//
-// This is a thin server-side proxy so the Maps API key never ships in the app.
 app.get('/location/autocomplete', async (req, res) => {
     const { query } = req.query;
     if (!query || !query.trim()) {
@@ -101,7 +93,6 @@ app.get('/location/autocomplete', async (req, res) => {
         const params = new URLSearchParams({
             input: query.trim(),
             key: apiKey,
-            // Bias results toward Lahore (lat,lng) within 50 km
             location: '31.5204,74.3587',
             radius: '50000',
             components: 'country:pk',
@@ -171,7 +162,6 @@ app.get('/location/place-details', async (req, res) => {
 });
 
 // ── GET /routes/:type ─────────────────────────────────────────────────────────
-// Fetch all routes for a transit mode from Firestore.
 app.get('/routes/:type', async (req, res) => {
     try {
         const routeType = req.params.type;
@@ -207,7 +197,6 @@ app.post('/chinchi/calculate-fare', (req, res) => {
         }
 
         const distanceKm = haversineDistance(origin, destination);
-        // Rs.30 minimum + Rs.10 per km
         const fare = Math.round(Math.max(30, distanceKm * 10));
         return res.status(200).json({ distanceKm: Math.round(distanceKm * 100) / 100, fare });
 

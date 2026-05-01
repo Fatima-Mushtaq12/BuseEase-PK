@@ -1,16 +1,30 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'theme/app_theme.dart';
 import 'screens/home_screen.dart';
 import 'services/transit_data_service.dart';
 import 'firebase_options.dart';
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+
+  // Keep the native splash visible while app initialises
+  FlutterNativeSplash.preserve(widgetsBinding: binding);
+
+  // Lock to portrait
+  await SystemChrome.setPreferredOrientations(
+      [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
+
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
   await TransitDataService.loadAllData();
+
+  // Remove native splash — Flutter UI takes over
+  FlutterNativeSplash.remove();
+
   runApp(const BusEasePKApp());
 }
 

@@ -1,30 +1,37 @@
 import 'dart:convert';
+import 'dart:math';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'firestore_service.dart';
 
 /// Loads and caches the bundled transit JSON assets for use in the map
 /// explorer and other UI components.
-///
-/// NOTE: The transit JSON files live in assests/data/ (note the typo in the
-/// directory name — kept intentional to match pubspec.yaml asset declarations).
 class TransitDataService {
   static Map<String, dynamic> _metroData     = {};
   static Map<String, dynamic> _orangeLineData = {};
   static Map<String, dynamic> _speedoData    = {};
 
+  static final FirestoreService _firestoreService = FirestoreService();
+
   static Future<void> loadAllData() async {
     try {
-      final metroStr  = await rootBundle.loadString('assests/data/metro.json');
+      final metroStr  = await rootBundle.loadString('assets/data/metro.json');
       _metroData      = json.decode(metroStr) as Map<String, dynamic>;
 
-      final orangeStr = await rootBundle.loadString('assests/data/orange_line_train.json');
+      final orangeStr = await rootBundle.loadString('assets/data/orange_line_train.json');
       _orangeLineData = json.decode(orangeStr) as Map<String, dynamic>;
 
-      final speedoStr = await rootBundle.loadString('assests/data/speedo.json');
+      final speedoStr = await rootBundle.loadString('assets/data/speedo.json');
       _speedoData     = json.decode(speedoStr) as Map<String, dynamic>;
     } catch (e) {
       // ignore: avoid_print
       print('Error loading transit data: $e');
     }
+  }
+
+  static Future<void> seedFirestore() async {
+    final allStops = getAllStops();
+    await _firestoreService.uploadStops(allStops);
   }
 
   /// Returns the list of stops/stations for the given [mode].
@@ -40,8 +47,6 @@ class TransitDataService {
         return (_orangeLineData['stations'] as List? ?? []);
 
       case 'Speedo':
-        // speedo.json: { routes: [ { route_no, stops: [...] } ] }
-        // routes is an Array, NOT a Map.
         final routesList = _speedoData['routes'] as List? ?? [];
         if (routesList.isEmpty) return [];
 
@@ -72,6 +77,83 @@ class TransitDataService {
         .toList();
   }
 
+  static List<Map<String, dynamic>> getRoutePath(
+      String mode, String startId, String endId) {
+    final List<dynamic> stations = getStops(mode);
+    final startIndex = stations
+        .indexWhere((s) => (s['id']?.toString() ?? 'speedo_${s['name']}') == startId);
+    final endIndex = stations
+        .indexWhere((s) => (s['id']?.toString() ?? 'speedo_${s['name']}') == endId);
+
+    if (startIndex == -1 || endIndex == -1) return [];
+
+    if (startIndex <= endIndex) {
+      return stations
+          .sublist(startIndex, endIndex + 1)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    } else {
+      return stations
+          .sublist(endIndex, startIndex + 1)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList()
+          .reversed
+          .toList();
+    }
+  }
+
+  static String getDirection(String mode, String startId, String endId) {
+    final List<dynamic> stations = getStops(mode);
+    final startIndex = stations
+        .indexWhere((s) => (s['id']?.toString() ?? 'speedo_${s['name']}') == startId);
+    final endIndex = stations
+        .indexWhere((s) => (s['id']?.toString() ?? 'speedo_${s['name']}') == endId);
+
+    if (mode == 'Metro') {
+      return startIndex <= endIndex ? 'Toward Gajjumata' : 'Toward Shahdara';
+    } else if (mode == 'Orange') {
+      return startIndex <= endIndex ? 'Toward Dera Gujran' : 'Toward Ali Town';
+    } else {
+      return endIndex >= 0 ? 'Toward ${stations[endIndex]['name']}' : 'Transit';
+    }
+  }
+
+  static List<Map<String, dynamic>> getAllStops() {
+    final List<Map<String, dynamic>> all = [];
+
+    for (var s in (_metroData['stations'] as List? ?? [])) {
+      all.add({...(s as Map<String, dynamic>), 'mode': 'Metro', 'color': Colors.green});
+    }
+    for (var s in (_orangeLineData['stations'] as List? ?? [])) {
+      all.add({...(s as Map<String, dynamic>), 'mode': 'Orange', 'color': Colors.orange});
+    }
+    for (var s in getStops('Speedo')) {
+      all.add({...(s as Map<String, dynamic>), 'mode': 'Speedo', 'color': Colors.blue});
+    }
+
+    return all;
+  }
+
+  static double calculateDistance(
+      double lat1, double lon1, double lat2, double lon2) {
+    const p = 0.017453292519943295;
+    final a = 0.5 -
+        cos((lat2 - lat1) * p) / 2 +
+        cos(lat1 * p) * cos(lat2 * p) * (1 - cos((lon2 - lon1) * p)) / 2;
+    return 12742 * asin(sqrt(a));
+  }
+
+  static List<Map<String, dynamic>> getNearbyStops(double lat, double lng) {
+    final all = getAllStops();
+    for (final stop in all) {
+      stop['distance'] = calculateDistance(
+          lat, lng, stop['lat'] as double, stop['lng'] as double);
+    }
+    all.sort((a, b) =>
+        (a['distance'] as double).compareTo(b['distance'] as double));
+    return all;
+  }
+
   /// Flat fare in PKR for the given mode.
   static int getFare(String mode) {
     switch (mode) {
@@ -80,7 +162,6 @@ class TransitDataService {
       case 'Orange':
         return (_orangeLineData['system_info']?['fare_pkr'] as num?)?.toInt() ?? 40;
       case 'Speedo':
-        // Speedo fares are tiered; return the single-journey fare.
         return (_speedoData['system_info']?['fares']?['1_journey'] as num?)?.toInt() ?? 20;
       default:
         return 0;

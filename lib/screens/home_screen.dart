@@ -4,6 +4,8 @@ import '../widgets/main_drawer.dart';
 import 'journey_results_screen.dart';
 import 'map_explorer_screen.dart';
 import 'search_location_screen.dart';
+import 'favourites_screen.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -13,6 +15,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  late PageController _pageController;
+  int _currentIndex = 1;
+
   Map<String, dynamic>? _selectedOrigin;
   Map<String, dynamic>? _selectedDestination;
   bool _includeChingchi = false;
@@ -20,41 +25,83 @@ class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _currentIndex, keepPage: true);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _onTabTapped(int index) {
+    setState(() => _currentIndex = index);
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppTheme.backgroundLight,
       drawer: const MainDrawer(),
-      body: Stack(
+      body: PageView(
+        controller: _pageController,
+        onPageChanged: (index) => setState(() => _currentIndex = index),
+        physics: const NeverScrollableScrollPhysics(),
         children: [
-          // Map placeholder — swap with GoogleMap(...) once Maps SDK is configured
-          Container(color: AppTheme.backgroundLight),
-
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildHeader(),
-                  const SizedBox(height: 24),
-                  _buildSearchBars(),
-                  const SizedBox(height: 32),
-                  _buildTransitModes(),
-                  const SizedBox(height: 32),
-                  _buildRecentLocations(),
-                  const SizedBox(height: 24),
-                  _buildChingchiToggle(),
-                  const SizedBox(height: 32),
-                  _buildPlanJourneyButton(),
-                  const SizedBox(height: 40),
-                ],
-              ),
-            ),
-          ),
+          const FavouritesScreen(),
+          _buildJourneyPlanner(),
+          const MapExplorerScreen(),
+          const ProfileScreen(),
         ],
       ),
-      bottomNavigationBar: _buildBottomNavigationBar(),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentIndex,
+        onTap: _onTabTapped,
+        type: BottomNavigationBarType.fixed,
+        selectedItemColor: AppTheme.primaryColor,
+        unselectedItemColor: AppTheme.textLight,
+        showSelectedLabels: true,
+        showUnselectedLabels: true,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.favorite_border), label: 'Saved'),
+          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Plan'),
+          BottomNavigationBarItem(icon: Icon(Icons.map_outlined), label: 'Map'),
+          BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'Profile'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJourneyPlanner() {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildHeader(),
+            const SizedBox(height: 24),
+            _buildSearchBars(),
+            const SizedBox(height: 32),
+            _buildTransitModes(),
+            const SizedBox(height: 32),
+            _buildRecentLocations(),
+            const SizedBox(height: 24),
+            _buildChingchiToggle(),
+            const SizedBox(height: 32),
+            _buildPlanJourneyButton(),
+            const SizedBox(height: 40),
+          ],
+        ),
+      ),
     );
   }
 
@@ -72,11 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: AppTheme.primaryColor,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(
-                Icons.directions_bus,
-                color: Colors.white,
-                size: 24,
-              ),
+              child: const Icon(Icons.directions_bus, color: Colors.white, size: 24),
             ),
             const SizedBox(width: 12),
             const Text(
@@ -139,8 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
               final result = await Navigator.push<Map<String, dynamic>>(
                 context,
                 MaterialPageRoute(
-                  builder: (_) =>
-                      const LocationSearchScreen(label: 'Destination'),
+                  builder: (_) => const LocationSearchScreen(label: 'Destination'),
                 ),
               );
               if (result != null) setState(() => _selectedDestination = result);
@@ -176,12 +218,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     value,
                     style: TextStyle(
                       fontSize: 16,
-                      color: isPlaceholder
-                          ? AppTheme.textLight
-                          : AppTheme.textDark,
-                      fontWeight: isPlaceholder
-                          ? FontWeight.normal
-                          : FontWeight.w500,
+                      color: isPlaceholder ? AppTheme.textLight : AppTheme.textDark,
+                      fontWeight: isPlaceholder ? FontWeight.normal : FontWeight.w500,
                     ),
                   ),
                 ),
@@ -229,11 +267,7 @@ class _HomeScreenState extends State<HomeScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             _buildModeIcon(Icons.directions_bus, 'Metro'),
-            _buildModeIcon(
-              Icons.directions_bus_filled,
-              'Speedo',
-              isSelected: true,
-            ),
+            _buildModeIcon(Icons.directions_bus_filled, 'Speedo', isSelected: true),
             _buildModeIcon(Icons.train, 'Orange'),
           ],
         ),
@@ -241,11 +275,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildModeIcon(
-    IconData icon,
-    String label, {
-    bool isSelected = false,
-  }) {
+  Widget _buildModeIcon(IconData icon, String label, {bool isSelected = false}) {
     return Column(
       children: [
         Container(
@@ -309,10 +339,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 8),
-        _buildRecentItem(
-          'Arfa Software Technology Park',
-          'Ferozepur Road, Lahore',
-        ),
+        _buildRecentItem('Arfa Software Technology Park', 'Ferozepur Road, Lahore'),
         const SizedBox(height: 12),
         _buildRecentItem('Lahore Railway Station', 'Circular Rd, Walled City'),
       ],
@@ -341,22 +368,15 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textDark,
-                  ),
-                ),
+                Text(title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textDark,
+                    )),
                 const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppTheme.textLight,
-                  ),
-                ),
+                Text(subtitle,
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textLight)),
               ],
             ),
           ),
@@ -383,10 +403,7 @@ class _HomeScreenState extends State<HomeScreen> {
               color: AppTheme.primaryColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(
-              Icons.electric_rickshaw,
-              color: AppTheme.primaryColor,
-            ),
+            child: const Icon(Icons.electric_rickshaw, color: AppTheme.primaryColor),
           ),
           const SizedBox(width: 16),
           const Expanded(
@@ -429,18 +446,14 @@ class _HomeScreenState extends State<HomeScreen> {
         style: ElevatedButton.styleFrom(
           backgroundColor: AppTheme.primaryColor,
           padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           elevation: 4,
         ),
         onPressed: () {
           if (_selectedOrigin == null || _selectedDestination == null) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text(
-                  'Please select both Origin and Destination first!',
-                ),
+                content: Text('Please select both Origin and Destination first!'),
               ),
             );
             return;
@@ -472,39 +485,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-    );
-  }
-
-  // ── Bottom nav ───────────────────────────────────────────────────────────────
-
-  Widget _buildBottomNavigationBar() {
-    return BottomNavigationBar(
-      type: BottomNavigationBarType.fixed,
-      selectedItemColor: AppTheme.primaryColor,
-      unselectedItemColor: AppTheme.textLight,
-      showSelectedLabels: true,
-      showUnselectedLabels: true,
-      currentIndex: 1,
-      onTap: (index) {
-        if (index == 2) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const MapExplorerScreen()),
-          );
-        }
-      },
-      items: const [
-        BottomNavigationBarItem(
-          icon: Icon(Icons.favorite_border),
-          label: 'Favourites',
-        ),
-        BottomNavigationBarItem(icon: Icon(Icons.timeline), label: 'Journey'),
-        BottomNavigationBarItem(icon: Icon(Icons.map_outlined), label: 'Map'),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.person_outline),
-          label: 'Profile',
-        ),
-      ],
     );
   }
 }

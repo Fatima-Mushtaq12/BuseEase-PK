@@ -31,7 +31,7 @@ class AppConfig {
   /// Firebase project ID used in the emulator URL and production URL.
   static const String firebaseProjectId = String.fromEnvironment(
     'FIREBASE_PROJECT_ID',
-    defaultValue: 'demo-no-project',
+    defaultValue: 'buseasepk',
   );
 
   static const String firebaseRegion = String.fromEnvironment(
@@ -66,6 +66,10 @@ class AppConfig {
     if (isProduction) {
       return 'https://$firebaseRegion-$firebaseProjectId.cloudfunctions.net/api';
     }
-    return 'http://$emulatorHost:$emulatorPort/$firebaseProjectId/$firebaseRegion/api';
+    // Web browsers reach the host machine via 'localhost' directly.
+    // Android emulator uses 10.0.2.2 (alias for host loopback).
+    // Physical devices need the host LAN IP via --dart-define=EMULATOR_HOST=192.168.x.x
+    final host = kIsWeb ? 'localhost' : emulatorHost;
+    return 'http://$host:$emulatorPort/$firebaseProjectId/$firebaseRegion/api';
   }
 }

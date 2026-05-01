@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/location_service.dart';
+import '../services/storage_service.dart';
 
 class LocationSearchScreen extends StatefulWidget {
   final String label;
@@ -14,23 +15,41 @@ class LocationSearchScreen extends StatefulWidget {
 class _LocationSearchScreenState extends State<LocationSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _predictions = [];
+  List<Map<String, dynamic>> _recentSearches = [];
   bool _isLoading = false;
+  bool _isRecent = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRecentSearches();
+  }
+
+  Future<void> _loadRecentSearches() async {
+    final recent = await StorageService.getRecentSearches();
+    setState(() {
+      _recentSearches = recent;
+    });
+  }
 
   void _onSearchChanged(String query) async {
     if (query.trim().isEmpty) {
       setState(() {
         _predictions = [];
+        _isRecent = true;
       });
+      // Optionally reload to be fresh
+      _loadRecentSearches();
       return;
     }
 
     setState(() {
       _isLoading = true;
+      _isRecent = false;
     });
 
     final results = await LocationService.getSuggestions(query);
 
-    // Only update if the user hasn't cleared the field while fetching
     if (_searchController.text.trim().isNotEmpty) {
       setState(() {
         _predictions = results;
@@ -40,22 +59,25 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
       setState(() {
         _predictions = [];
         _isLoading = false;
+        _isRecent = true;
       });
     }
   }
 
   void _onPlaceSelected(String placeId, String description) async {
-    // Show loading
     setState(() {
       _isLoading = true;
     });
 
-    // Fetch actual coordinates
     final details = await LocationService.getPlaceDetails(placeId);
 
     if (details != null && mounted) {
-      // Return the full details map (name, lat, lng) back to the caller
-      Navigator.pop(context, details);
+      // Save to recent searches
+      await StorageService.saveRecentSearch(details);
+      
+      if (mounted) {
+        Navigator.pop(context, details);
+      }
     } else {
       setState(() {
         _isLoading = false;
@@ -66,6 +88,11 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
         );
       }
     }
+  }
+
+  void _onRecentSelected(Map<String, dynamic> location) async {
+    // Already has lat/lng, just return
+    Navigator.pop(context, location);
   }
 
   @override
@@ -97,7 +124,20 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
             child: TextField(
               controller: _searchController,
               autofocus: true,
+              textInputAction: TextInputAction.search,
               onChanged: _onSearchChanged,
+              onSubmitted: (value) {
+                if (_predictions.isNotEmpty) {
+                  // Select the top result when Enter/Search is pressed
+                  _onPlaceSelected(
+                    _predictions.first['placeId'],
+                    _predictions.first['description'],
+                  );
+                } else if (value.trim().isNotEmpty) {
+                  // Predictions not loaded yet — trigger the search
+                  _onSearchChanged(value.trim());
+                }
+              },
               decoration: InputDecoration(
                 hintText: 'Search for area, street, or landmark...',
                 prefixIcon: const Icon(
@@ -127,36 +167,76 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
             const LinearProgressIndicator(color: AppTheme.primaryColor),
 
           Expanded(
-            child: ListView.separated(
-              itemCount: _predictions.length,
-              separatorBuilder: (context, index) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final prediction = _predictions[index];
-                return ListTile(
-                  leading: const Icon(
-                    Icons.location_on,
-                    color: AppTheme.textLight,
-                  ),
-                  title: Text(
-                    prediction['main_text'] ?? '',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: Text(
-                    prediction['secondary_text'] ?? prediction['description'],
-                    style: const TextStyle(fontSize: 12),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => _onPlaceSelected(
-                    prediction['placeId'],
-                    prediction['description'],
-                  ),
-                );
-              },
-            ),
+            child: _isRecent && _recentSearches.isNotEmpty
+                ? _buildRecentList()
+                : _buildPredictionList(),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildRecentList() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+          child: Text(
+            'RECENT SEARCHES',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textLight,
+              letterSpacing: 1,
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            itemCount: _recentSearches.length,
+            separatorBuilder: (context, index) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final recent = _recentSearches[index];
+              return ListTile(
+                leading: const Icon(Icons.history, color: AppTheme.textLight),
+                title: Text(recent['name'] ?? ''),
+                onTap: () => _onRecentSelected(recent),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPredictionList() {
+    return ListView.separated(
+      itemCount: _predictions.length,
+      separatorBuilder: (context, index) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final prediction = _predictions[index];
+        return ListTile(
+          leading: const Icon(
+            Icons.location_on,
+            color: AppTheme.textLight,
+          ),
+          title: Text(
+            prediction['main_text'] ?? '',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          subtitle: Text(
+            prediction['secondary_text'] ?? prediction['description'],
+            style: const TextStyle(fontSize: 12),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onTap: () => _onPlaceSelected(
+            prediction['placeId'],
+            prediction['description'],
+          ),
+        );
+      },
     );
   }
 }

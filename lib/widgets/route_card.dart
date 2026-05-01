@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 
 class RouteCard extends StatelessWidget {
   final int durationMins;
   final int totalFarePkr;
   final double totalDistanceKm;
-  final String badge; // e.g. 'FASTEST', 'CHEAPEST', 'SHORTEST'
+  final String badge; // 'FASTEST' | 'SHORTEST' | 'CHEAPEST'
   final List<Map<String, dynamic>> segments;
+  final String destName;
   final VoidCallback onTap;
 
   const RouteCard({
@@ -17,11 +19,16 @@ class RouteCard extends StatelessWidget {
     required this.onTap,
     this.badge = '',
     this.totalDistanceKm = 0,
+    this.destName = '',
   });
 
   @override
   Widget build(BuildContext context) {
     final Color badgeColor = _badgeColor();
+    final String mode = segments
+        .firstWhere((s) => s['type'] == 'Transit', orElse: () => segments.first)['line'] as String? ?? 'Walk';
+    final String uniqueId =
+        'route_${mode}_${totalFarePkr}_${durationMins}_${destName.hashCode}';
 
     return GestureDetector(
       onTap: onTap,
@@ -45,12 +52,12 @@ class RouteCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header row: duration + fare + badge
+            // Header row: duration + fare + badge + favorite
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Duration
+                // Duration + distance
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
@@ -81,36 +88,75 @@ class RouteCard extends StatelessWidget {
                     ],
                   ],
                 ),
-                // Fare + badge
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                // Fare + badge + favorite button
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Rs. $totalFarePkr',
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textDark,
-                      ),
-                    ),
-                    if (badge.isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.only(top: 4),
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          badge,
-                          style: TextStyle(
-                            fontSize: 10,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Rs. $totalFarePkr',
+                          style: const TextStyle(
+                            fontSize: 20,
                             fontWeight: FontWeight.bold,
-                            color: badgeColor,
-                            letterSpacing: 1,
+                            color: AppTheme.textDark,
                           ),
                         ),
-                      ),
+                        if (badge.isNotEmpty)
+                          Container(
+                            margin: const EdgeInsets.only(top: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              badge,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: badgeColor,
+                                letterSpacing: 1,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(width: 8),
+                    // Favorites heart button
+                    StatefulBuilder(
+                      builder: (context, setCardState) {
+                        return FutureBuilder<bool>(
+                          future: StorageService.isFavorite(uniqueId),
+                          builder: (context, snapshot) {
+                            final isFav = snapshot.data ?? false;
+                            return IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              icon: Icon(
+                                isFav ? Icons.favorite : Icons.favorite_border,
+                                color: isFav ? Colors.red : AppTheme.textLight,
+                                size: 22,
+                              ),
+                              onPressed: () async {
+                                await StorageService.toggleFavorite(
+                                  {
+                                    'destination': destName,
+                                    'plan': {
+                                      'mode': mode,
+                                      'totalFare': totalFarePkr,
+                                    },
+                                  },
+                                  uniqueId,
+                                );
+                                setCardState(() {});
+                              },
+                            );
+                          },
+                        );
+                      },
+                    ),
                   ],
                 ),
               ],
@@ -118,10 +164,8 @@ class RouteCard extends StatelessWidget {
             const SizedBox(height: 14),
             const Divider(height: 1),
             const SizedBox(height: 14),
-            // Horizontal transit timeline strip
             _buildTransitStrip(),
             const SizedBox(height: 10),
-            // "View details" hint
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
@@ -164,7 +208,6 @@ class RouteCard extends StatelessWidget {
       } else if (type == 'Chingchi') {
         items.add(_pillChingchi(seg['duration_mins'] as double));
       } else {
-        // Transit
         items.add(_pillTransit(
           line: seg['line'] as String,
           color: seg['color'] as Color? ?? AppTheme.primaryColor,
@@ -200,7 +243,8 @@ class RouteCard extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             _shortName(line),
-            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+                color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
           ),
         ],
       ),
@@ -213,10 +257,7 @@ class RouteCard extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Colors.grey[200],
-          ),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.grey[200]),
           child: Icon(Icons.directions_walk, color: Colors.grey[600], size: 14),
         ),
         if (durationMins >= 5)
@@ -246,7 +287,8 @@ class RouteCard extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             '${durationMins.round()}m',
-            style: TextStyle(color: Colors.amber[900], fontSize: 12, fontWeight: FontWeight.w600),
+            style: TextStyle(
+                color: Colors.amber[900], fontSize: 12, fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -256,7 +298,7 @@ class RouteCard extends StatelessWidget {
   String _shortName(String line) {
     if (line.contains('Metro')) return 'Metro';
     if (line.contains('Orange')) return 'OL';
-    if (line.startsWith('Speedo ')) return line.substring(7); // e.g. "Speedo FRT11" → "FRT11"
+    if (line.startsWith('Speedo ')) return line.substring(7);
     return line;
   }
 }

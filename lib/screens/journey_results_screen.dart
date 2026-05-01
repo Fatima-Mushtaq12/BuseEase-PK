@@ -221,8 +221,9 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
           durationMins:    (route['duration_mins']     as num).round(),
           totalFarePkr:    (route['total_fare_pkr']    as num).round(),
           totalDistanceKm: (route['total_distance_km'] as num? ?? 0).toDouble(),
-          badge:    badge,
-          segments: uiSegments,
+          badge:           badge,
+          segments:        uiSegments,
+          destName:        widget.destination['name'] as String,
           onTap: () {
             Navigator.push(
               context,
@@ -265,9 +266,9 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
   }
 
   Color _lineColor(String line) {
-    if (line.contains('Orange'))  return Colors.deepOrange;
-    if (line.contains('Metro'))   return const Color(0xFF2E7D32);
-    if (line.contains('Speedo'))  return const Color(0xFF1565C0);
+    if (line.contains('Orange'))   return Colors.deepOrange;
+    if (line.contains('Metro'))    return const Color(0xFF2E7D32);
+    if (line.contains('Speedo'))   return const Color(0xFF1565C0);
     if (line.contains('Chingchi')) return Colors.amber[800]!;
     return AppTheme.primaryColor;
   }
