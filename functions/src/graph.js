@@ -25,11 +25,28 @@ class Graph {
         });
     }
 
-    getNearestStation(lat, lng) {
+    /**
+     * Find the nearest transit stop.
+     * @param {number} lat
+     * @param {number} lng
+     * @param {string[]|null} enabledModes - e.g. ['Metro','Speedo']. null = any mode.
+     *   Chingchi is not in the graph so it is silently ignored here.
+     */
+    getNearestStation(lat, lng, enabledModes = null) {
         let minDistance = Infinity;
         let nearestNode = null;
 
         Object.values(this.nodes).forEach(node => {
+            // Filter to enabled transit modes when specified
+            if (enabledModes && enabledModes.length > 0) {
+                const nodeMode = node.id.startsWith('Metro_')  ? 'Metro'
+                               : node.id.startsWith('Orange_') ? 'Orange Line'
+                               : node.id.startsWith('Speedo_') ? 'Speedo'
+                               : null;
+                // Skip nodes whose transit mode is not enabled
+                if (nodeMode && !enabledModes.includes(nodeMode)) return;
+            }
+
             const dist = haversineDistance({ lat, lng }, node);
             if (dist < minDistance) {
                 minDistance = dist;

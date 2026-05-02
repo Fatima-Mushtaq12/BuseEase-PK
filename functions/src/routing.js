@@ -340,8 +340,15 @@ const findAllRoutes = (graph, startLoc, endLoc, chingchiEnabled = true, enabledM
         return { fastest: route, shortest: route, cheapest: route };
     }
 
-    const startStationInfo = graph.getNearestStation(startLoc.lat, startLoc.lng);
-    const endStationInfo = graph.getNearestStation(endLoc.lat, endLoc.lng);
+    // Strip Chingchi — it is not a graph node, only a first/last-mile overlay.
+    // Pass the remaining transit modes so getNearestStation skips stops on
+    // disabled lines and finds the nearest stop the user can actually board.
+    const transitModes = enabledModes
+        ? enabledModes.filter(m => m !== 'Chingchi')
+        : null;
+
+    const startStationInfo = graph.getNearestStation(startLoc.lat, startLoc.lng, transitModes);
+    const endStationInfo   = graph.getNearestStation(endLoc.lat,   endLoc.lng,   transitModes);
 
     if (!startStationInfo.nearestNode || !endStationInfo.nearestNode) {
         throw new Error("Could not find nearby transit stations.");
