@@ -71,13 +71,19 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
       _isNetworkError = false;
     });
 
+    // If Chingchi is selected with any walk limit, tell backend to replace
+    // all walks with Chingchi (noWalking=true covers both "No walking" checkbox
+    // AND any < X min walk limit when Chingchi is available).
+    final effectiveNoWalking = _noWalking ||
+        (_maxWalkMins < 999 && _filterModes.contains('chingchi'));
+
     final result = await RoutingService.getRoutes(
       (widget.origin['lat'] as num).toDouble(),
       (widget.origin['lng'] as num).toDouble(),
       (widget.destination['lat'] as num).toDouble(),
       (widget.destination['lng'] as num).toDouble(),
       enabledModes: _filterModes,
-      noWalking: _noWalking,
+      noWalking: effectiveNoWalking,
     );
 
     if (!mounted) return;
@@ -89,13 +95,13 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
             data['cheapest'] != null)) {
       final raw = <_RouteOption>[];
       if (data['fastest'] != null) {
-        raw.add(_RouteOption('FASTEST', data['fastest'] as Map<String, dynamic>));
+        raw.add(_RouteOption(data['fastest'] as Map<String, dynamic>));
       }
       if (data['shortest'] != null) {
-        raw.add(_RouteOption('SHORTEST', data['shortest'] as Map<String, dynamic>));
+        raw.add(_RouteOption(data['shortest'] as Map<String, dynamic>));
       }
       if (data['cheapest'] != null) {
-        raw.add(_RouteOption('CHEAPEST', data['cheapest'] as Map<String, dynamic>));
+        raw.add(_RouteOption(data['cheapest'] as Map<String, dynamic>));
       }
       // Deduplicate: keep only routes with distinct segment signatures
       final seen = <String>{};
@@ -119,13 +125,17 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
     }
   }
 
-  /// Signature = ordered segment types+lines, used for deduplication
+  /// Signature = duration + fare + ordered segment types/lines.
+  /// Two routes are considered duplicates only if ALL three match.
   String _routeSignature(Map<String, dynamic> route) {
     final segs = route['segments'] as List<dynamic>;
-    return segs.map((s) {
+    final dur  = route['duration_mins'];
+    final fare = route['total_fare_pkr'];
+    final segStr = segs.map((s) {
       final seg = s as Map<String, dynamic>;
       return '${seg['type']}_${(seg['line'] ?? '')}';
     }).join('|');
+    return '$dur|$fare|$segStr';
   }
 
   List<_RouteOption> get _filteredRoutes {
@@ -143,8 +153,9 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
         if (hasWalk) return false;
       }
 
-      // Max walk filter: skip when Chingchi replaces walks (noWalking + chingchi)
-      if (_maxWalkMins < 999 && !(_noWalking && chingchiInModes)) {
+      // Max walk filter: skip entirely when Chingchi is selected —
+      // backend replaces walks with Chingchi so the walk limit is irrelevant.
+      if (_maxWalkMins < 999 && !chingchiInModes) {
         final walkMins = segs
             .where((s) =>
                 (s as Map<String, dynamic>)['type'] == 'Walking' ||
@@ -184,11 +195,18 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
         onApply: (walkMins, noWalk, modes) {
           final modesChanged = !modes.containsAll(_filterModes) ||
               !_filterModes.containsAll(modes);
-          final walkingChanged = noWalk != _noWalking;
+          final walkingChanged = noWalk != _noWalking || walkMins != _maxWalkMins;
+          // Atomically update filters + set loading=true so we never
+          // show a flash of "no routes match" from stale results.
           setState(() {
             _maxWalkMins = walkMins;
             _noWalking   = noWalk;
             _filterModes = modes;
+            if (modesChanged || walkingChanged) {
+              _isLoading    = true;
+              _allRoutes    = [];
+              _errorMessage = null;
+            }
           });
           if (modesChanged || walkingChanged) _fetchRoutes();
         },
@@ -459,32 +477,11 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
               const SizedBox(height: 10),
               _buildTransitStrip(segs),
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Rs. $fare',
-                      style: const TextStyle(
-                          fontSize: 13,
-                          color: AppTheme.textLight,
-                          fontWeight: FontWeight.w500)),
-                  if (route.badge.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: _badgeColor(route.badge)
-                            .withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(route.badge,
-                          style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: _badgeColor(route.badge),
-                              letterSpacing: 0.8)),
-                    ),
-                ],
-              ),
+              Text('Rs. $fare',
+                  style: const TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.textLight,
+                      fontWeight: FontWeight.w500)),
             ],
           ),
         ),
@@ -643,12 +640,6 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  Color _badgeColor(String badge) {
-    if (badge == 'FASTEST') return AppTheme.accentColor;
-    if (badge == 'CHEAPEST') return Colors.green[700]!;
-    return Colors.indigo;
-  }
-
   Color _lineColor(String line) {
     if (line.contains('Orange'))  return Colors.deepOrange;
     if (line.contains('Metro'))   return const Color(0xFF2E7D32);
@@ -667,9 +658,8 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
 // ── Data ───────────────────────────────────────────────────────────────────────
 
 class _RouteOption {
-  final String badge;
   final Map<String, dynamic> data;
-  const _RouteOption(this.badge, this.data);
+  const _RouteOption(this.data);
 }
 
 // ── Filter sheet ──────────────────────────────────────────────────────────────

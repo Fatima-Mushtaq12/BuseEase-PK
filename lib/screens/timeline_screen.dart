@@ -218,74 +218,87 @@ class _TimelineScreenState extends State<TimelineScreen> {
       (widget.originLng + widget.destLng) / 2,
     );
 
-    // Build polyline: origin → segment stops (including intermediates) → dest
-    final polyPoints = <LatLng>[origin];
-    for (final seg in _segs) {
-      // Add intermediate stops for more accurate route shape
-      final intermediates = (seg['intermediateStops'] as List<dynamic>?) ?? const [];
+    // Build per-segment colored polylines directly from each segment's own coords.
+    // Each segment contributes: [from] → [intermediate stops] → [to]
+    // Adjacent segments share endpoints so the full path is continuous.
+    final polylines = <Polyline>{};
+    LatLng prevPoint = origin;
+
+    for (int i = 0; i < _segs.length; i++) {
+      final seg          = _segs[i];
+      final type         = seg['type'] as String;
+      final line         = seg['line'] as String? ?? '';
+      final intermediates =
+          (seg['intermediateStops'] as List<dynamic>?) ?? const [];
+
+      // ── Collect this segment's points ──────────────────────────────────────
+      final segPoints = <LatLng>[prevPoint];
+
+      // Board / from point
+      final fromNode = seg['from'];
+      if (fromNode is Map &&
+          fromNode['lat'] != null &&
+          fromNode['lng'] != null) {
+        final pt = LatLng(
+          (fromNode['lat'] as num).toDouble(),
+          (fromNode['lng'] as num).toDouble(),
+        );
+        if (pt.latitude != prevPoint.latitude ||
+            pt.longitude != prevPoint.longitude) {
+          segPoints.add(pt);
+        }
+      }
+
+      // Intermediate stops along the transit line
       for (final stop in intermediates) {
         if (stop is Map && stop['lat'] != null && stop['lng'] != null) {
-          polyPoints.add(LatLng(
+          segPoints.add(LatLng(
             (stop['lat'] as num).toDouble(),
             (stop['lng'] as num).toDouble(),
           ));
         }
       }
-      // Add the segment's end node
-      final to = seg['to'];
-      if (to is Map && to['lat'] != null && to['lng'] != null) {
-        polyPoints.add(LatLng(
-          (to['lat'] as num).toDouble(),
-          (to['lng'] as num).toDouble(),
-        ));
-      }
-    }
-    polyPoints.add(dest);
 
-    // Build per-segment colored polylines
-    final polylines = <Polyline>{};
-    int pointIdx = 1; // start after origin
-    for (int i = 0; i < _segs.length; i++) {
-      final seg  = _segs[i];
-      final type = seg['type'] as String;
-      final line = seg['line'] as String? ?? '';
-      final intermediates = (seg['intermediateStops'] as List<dynamic>?) ?? const [];
-      final segPointCount = intermediates.length + 1; // intermediates + to node
-
-      final segPoints = <LatLng>[polyPoints[pointIdx - 1]];
-      for (int j = 0; j < segPointCount && pointIdx < polyPoints.length; j++) {
-        segPoints.add(polyPoints[pointIdx++]);
+      // Alight / to point
+      final toNode = seg['to'];
+      LatLng toPoint = prevPoint;
+      if (toNode is Map && toNode['lat'] != null && toNode['lng'] != null) {
+        toPoint = LatLng(
+          (toNode['lat'] as num).toDouble(),
+          (toNode['lng'] as num).toDouble(),
+        );
+        segPoints.add(toPoint);
       }
 
+      // Last segment: connect to final destination
+      if (i == _segs.length - 1) segPoints.add(dest);
+
+      prevPoint = toPoint;
+
+      // ── Colour and style ───────────────────────────────────────────────────
       Color segColor;
       List<PatternItem> patterns = [];
+      int width = 5;
       if (type == 'Walking' || type == 'Transfer') {
         segColor = Colors.teal;
-        patterns = [PatternItem.dash(10), PatternItem.gap(5)];
+        patterns = [PatternItem.dash(12), PatternItem.gap(6)];
+        width = 3;
       } else if (type == 'Chingchi') {
         segColor = Colors.amber[700]!;
+        width = 4;
       } else {
         segColor = _lineColor(line);
       }
 
-      polylines.add(Polyline(
-        polylineId: PolylineId('seg_$i'),
-        points: segPoints,
-        color: segColor,
-        width: type == 'Walking' || type == 'Transfer' ? 3 : 5,
-        patterns: patterns,
-      ));
-    }
-    // Final leg from last segment end to destination
-    if (polyPoints.isNotEmpty) {
-      final lastSeg = polyPoints[polyPoints.length - 2];
-      polylines.add(Polyline(
-        polylineId: const PolylineId('final_leg'),
-        points: [lastSeg, dest],
-        color: Colors.teal,
-        width: 3,
-        patterns: [PatternItem.dash(10), PatternItem.gap(5)],
-      ));
+      if (segPoints.length >= 2) {
+        polylines.add(Polyline(
+          polylineId: PolylineId('seg_$i'),
+          points: segPoints,
+          color: segColor,
+          width: width,
+          patterns: patterns,
+        ));
+      }
     }
 
     return GoogleMap(

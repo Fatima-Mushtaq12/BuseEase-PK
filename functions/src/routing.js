@@ -324,10 +324,21 @@ const findAllRoutes = (graph, startLoc, endLoc, chingchiEnabled = true, enabledM
         }
     }
 
-    // ── Fallback: no transit path found → direct Chingchi if available ───────
-    if (Object.keys(results).length === 0 && effectiveChingchi) {
-        const route = buildDirectRoute(startLoc, endLoc, true);
-        return { fastest: route, shortest: route, cheapest: route };
+    // ── Fallback: no transit path found ──────────────────────────────────────
+    if (Object.keys(results).length === 0) {
+        if (effectiveChingchi) {
+            // Chingchi enabled: direct Chingchi ride
+            const route = buildDirectRoute(startLoc, endLoc, true);
+            return { fastest: route, shortest: route, cheapest: route };
+        }
+        // Chingchi disabled but no transit path: show a walking direct route
+        // so the user gets some result rather than a hard "no route" error.
+        if (!noWalking) {
+            const route = buildDirectRoute(startLoc, endLoc, false);
+            return { fastest: route, shortest: route, cheapest: route };
+        }
+        // noWalking + no Chingchi + no transit → genuinely impossible
+        return {};
     }
 
     return results;
