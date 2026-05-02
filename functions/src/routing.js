@@ -271,33 +271,57 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
     }
 
     // ── 4. Merge consecutive same-type walk/Chingchi segments ───────────────
-    // When noWalking replaces every inter-stop walk with Chingchi we end up
-    // with many tiny segments.  Also consecutive walking hops between transfers
-    // should collapse into one step.
     const isWalkType = (t) => t === 'Walking' || t === 'Transfer';
     const merged = [];
     for (const seg of segments) {
         const prev = merged[merged.length - 1];
-        const sameWalk    = isWalkType(seg.type) && prev && isWalkType(prev.type);
+        const sameWalk     = isWalkType(seg.type) && prev && isWalkType(prev.type);
         const sameChingchi = seg.type === 'Chingchi' && prev && prev.type === 'Chingchi';
         if (sameWalk || sameChingchi) {
             prev.to            = seg.to;
             prev.distance_km  += seg.distance_km;
             prev.duration_mins += seg.duration_mins;
         } else {
-            merged.push({ ...seg }); // shallow copy so we don't mutate originals
+            merged.push({ ...seg, intermediateStops: [...(seg.intermediateStops || [])] });
         }
     }
 
-    const totalFare = calculateFare(merged);
-    const totalDistance = merged.reduce((sum, s) => sum + (s.distance_km || 0), 0);
-    const totalDuration = merged.reduce((sum, s) => sum + (s.duration_mins || 0), 0);
+    // ── 5. Drop micro-walks (< 0.5 min) that are invisible in the UI ─────────
+    // Then merge any consecutive Transit segments that share the same line —
+    // these appear when a micro-walk between two stops of the same route
+    // gets dropped.
+    const noMicro = merged.filter(s => {
+        if (isWalkType(s.type) && (s.duration_mins || 0) < 0.5) return false;
+        return true;
+    });
+
+    const final = [];
+    for (const seg of noMicro) {
+        const prev = final[final.length - 1];
+        if (
+            seg.type === 'Transit' && prev &&
+            prev.type === 'Transit' && prev.line === seg.line
+        ) {
+            // Same transit line back-to-back → merge into the previous card
+            if (seg.from) prev.intermediateStops.push(seg.from);
+            (seg.intermediateStops || []).forEach(s => prev.intermediateStops.push(s));
+            prev.to            = seg.to;
+            prev.distance_km  += seg.distance_km;
+            prev.duration_mins += seg.duration_mins;
+        } else {
+            final.push(seg);
+        }
+    }
+
+    const totalFare     = calculateFare(final);
+    const totalDistance = final.reduce((sum, s) => sum + (s.distance_km  || 0), 0);
+    const totalDuration = final.reduce((sum, s) => sum + (s.duration_mins || 0), 0);
 
     return {
-        duration_mins: Math.round(totalDuration),
-        total_fare_pkr: totalFare,
-        total_distance_km: Math.round(totalDistance * 10) / 10,
-        segments: merged,
+        duration_mins:      Math.round(totalDuration),
+        total_fare_pkr:     totalFare,
+        total_distance_km:  Math.round(totalDistance * 10) / 10,
+        segments:           final,
     };
 };
 
