@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import 'timeline_screen.dart';
 import '../services/routing_service.dart';
+import '../services/storage_service.dart';
 
 class JourneyResultsScreen extends StatefulWidget {
   final Map<String, dynamic> origin;
@@ -37,6 +38,9 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
   bool _isNetworkError = false;
   String? _errorMessage;
 
+  // Favourite state
+  bool _isFav = false;
+
   // Filter state
   int _maxWalkMins = 999;
   bool _noWalking = false;
@@ -55,6 +59,38 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
         ? DateTime.now()
         : widget.departureTime;
     _fetchRoutes();
+    _loadFavState();
+  }
+
+  Future<void> _loadFavState() async {
+    final fav = await StorageService.isJourneyFavorite(
+      widget.origin['name'] as String,
+      widget.destination['name'] as String,
+    );
+    if (mounted) setState(() => _isFav = fav);
+  }
+
+  Future<void> _toggleFav() async {
+    // Pick the first (best) route for duration/fare display in favourites
+    final firstRoute = _allRoutes.isNotEmpty ? _allRoutes.first.data : null;
+    final dur  = (firstRoute?['duration_mins'] as num?)?.round() ?? 0;
+    final fare = (firstRoute?['total_fare_pkr'] as num?)?.round() ?? 0;
+
+    final added = await StorageService.toggleFavoriteJourney(
+      origin:       widget.origin,
+      destination:  widget.destination,
+      durationMins: dur,
+      fareRs:       fare,
+    );
+    if (mounted) {
+      setState(() => _isFav = added);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(added
+            ? '★ Journey saved to Favourites'
+            : 'Removed from Favourites'),
+        duration: const Duration(seconds: 2),
+      ));
+    }
   }
 
   DateTime get _effectiveDepTime =>
@@ -275,8 +311,12 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
                       fontWeight: FontWeight.bold)),
               const Spacer(),
               IconButton(
-                icon: const Icon(Icons.star_border, color: Colors.white),
-                onPressed: () {},
+                icon: Icon(
+                  _isFav ? Icons.star : Icons.star_border,
+                  color: _isFav ? Colors.amber[300] : Colors.white,
+                ),
+                tooltip: _isFav ? 'Remove from Favourites' : 'Save to Favourites',
+                onPressed: _toggleFav,
               ),
             ],
           ),

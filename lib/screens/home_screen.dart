@@ -142,9 +142,9 @@ class _HomeScreenState extends State<HomeScreen> {
           BottomNavigationBarItem(
               icon: Icon(Icons.directions_bus_outlined), label: 'Journey'),
           BottomNavigationBarItem(
-              icon: Icon(Icons.access_time_outlined), label: 'Departures'),
+              icon: Icon(Icons.map_outlined), label: 'Explore'),
           BottomNavigationBarItem(
-              icon: Icon(Icons.schedule_outlined), label: 'Timetables'),
+              icon: Icon(Icons.person_outline), label: 'Profile'),
         ],
       ),
     );

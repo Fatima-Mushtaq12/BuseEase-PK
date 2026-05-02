@@ -37,7 +37,6 @@ class ProfileScreen extends StatelessWidget {
             ),
             const SizedBox(height: 32),
             _buildProfileItem(Icons.history, 'Travel History'),
-            _buildProfileItem(Icons.payment, 'Payment Methods'),
             _buildProfileItem(Icons.notifications_outlined, 'Notifications'),
             _buildProfileItem(Icons.privacy_tip_outlined, 'Privacy & Security'),
             _buildProfileItem(Icons.help_outline, 'Help & Support'),

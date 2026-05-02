@@ -270,15 +270,19 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
         }
     }
 
-    // ── 4. Merge consecutive Chingchi hops into one ride ────────────────────
+    // ── 4. Merge consecutive same-type walk/Chingchi segments ───────────────
     // When noWalking replaces every inter-stop walk with Chingchi we end up
-    // with many tiny segments.  Collapse them so the user sees one ride.
+    // with many tiny segments.  Also consecutive walking hops between transfers
+    // should collapse into one step.
+    const isWalkType = (t) => t === 'Walking' || t === 'Transfer';
     const merged = [];
     for (const seg of segments) {
         const prev = merged[merged.length - 1];
-        if (seg.type === 'Chingchi' && prev && prev.type === 'Chingchi') {
-            prev.to           = seg.to;
-            prev.distance_km += seg.distance_km;
+        const sameWalk    = isWalkType(seg.type) && prev && isWalkType(prev.type);
+        const sameChingchi = seg.type === 'Chingchi' && prev && prev.type === 'Chingchi';
+        if (sameWalk || sameChingchi) {
+            prev.to            = seg.to;
+            prev.distance_km  += seg.distance_km;
             prev.duration_mins += seg.duration_mins;
         } else {
             merged.push({ ...seg }); // shallow copy so we don't mutate originals

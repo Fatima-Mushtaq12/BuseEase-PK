@@ -35,7 +35,7 @@ class StorageService {
     await prefs.setString(_historyKey, json.encode(history));
   }
 
-  // --- Favorites (Routes) ---
+  // --- Favourite Journeys ---
   static Future<List<Map<String, dynamic>>> getFavorites() async {
     final prefs = await SharedPreferences.getInstance();
     final String? favsJson = prefs.getString(_favoritesKey);
@@ -43,31 +43,59 @@ class StorageService {
     return List<Map<String, dynamic>>.from(json.decode(favsJson));
   }
 
-  static Future<bool> toggleFavorite(Map<String, dynamic> routeData, String uniqueId) async {
-    final prefs = await SharedPreferences.getInstance();
-    List<Map<String, dynamic>> favs = await getFavorites();
-    
-    final int index = favs.indexWhere((item) => item['id'] == uniqueId);
-    bool added = false;
+  /// Save / remove a favourite journey. Returns true when added, false when removed.
+  static Future<bool> toggleFavoriteJourney({
+    required Map<String, dynamic> origin,
+    required Map<String, dynamic> destination,
+    required int durationMins,
+    required int fareRs,
+  }) async {
+    final prefs  = await SharedPreferences.getInstance();
+    final favs   = await getFavorites();
+    final String id = '${origin['name']}__${destination['name']}';
+    final int idx = favs.indexWhere((f) => f['id'] == id);
 
-    if (index >= 0) {
-      favs.removeAt(index);
+    if (idx >= 0) {
+      favs.removeAt(idx);
+      await prefs.setString(_favoritesKey, json.encode(favs));
+      return false; // removed
     } else {
-      favs.add({
-        'id': uniqueId,
-        'destination': routeData['destination'],
-        'plan': routeData['plan'],
-        'addedAt': DateTime.now().toIso8601String(),
+      favs.insert(0, {
+        'id':           id,
+        'originName':   origin['name'],
+        'originLat':    origin['lat'],
+        'originLng':    origin['lng'],
+        'destName':     destination['name'],
+        'destLat':      destination['lat'],
+        'destLng':      destination['lng'],
+        'durationMins': durationMins,
+        'fareRs':       fareRs,
+        'addedAt':      DateTime.now().toIso8601String(),
       });
-      added = true;
+      await prefs.setString(_favoritesKey, json.encode(favs));
+      return true; // added
     }
-    
-    await prefs.setString(_favoritesKey, json.encode(favs));
-    return added;
+  }
+
+  static Future<bool> isJourneyFavorite(
+      String originName, String destName) async {
+    final favs = await getFavorites();
+    final id   = '${originName}__${destName}';
+    return favs.any((f) => f['id'] == id);
+  }
+
+  // Legacy shim (keep so nothing else breaks)
+  static Future<bool> toggleFavorite(
+      Map<String, dynamic> routeData, String uniqueId) async {
+    return toggleFavoriteJourney(
+      origin:      {'name': uniqueId, 'lat': 0, 'lng': 0},
+      destination: {'name': routeData['destination'] ?? '', 'lat': 0, 'lng': 0},
+      durationMins: 0, fareRs: 0,
+    );
   }
 
   static Future<bool> isFavorite(String uniqueId) async {
     final favs = await getFavorites();
-    return favs.any((item) => item['id'] == uniqueId);
+    return favs.any((f) => f['id'] == uniqueId);
   }
 }
