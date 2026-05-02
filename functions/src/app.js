@@ -168,6 +168,79 @@ app.get('/location/place-details', async (req, res) => {
     }
 });
 
+// ── Decode Google-encoded polyline → [[lat, lng], …] ─────────────────────────
+const decodePolyline = (encoded) => {
+    const points = [];
+    let index = 0, lat = 0, lng = 0;
+    while (index < encoded.length) {
+        let shift = 0, result = 0, b;
+        do { b = encoded.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+        lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+        shift = 0; result = 0;
+        do { b = encoded.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+        lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+        points.push([lat / 1e5, lng / 1e5]);
+    }
+    return points;
+};
+
+// Strip HTML tags from Google Directions step instructions
+const stripHtml = (s) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+// ── GET /directions ───────────────────────────────────────────────────────────
+// Query: originLat, originLng, destLat, destLng, mode (driving|walking)
+// Returns: { polyline: [[lat,lng],…], steps: [{instruction, distance, duration, maneuver}], duration_text, distance_text }
+app.get('/directions', async (req, res) => {
+    const { originLat, originLng, destLat, destLng, mode = 'driving' } = req.query;
+
+    if (!originLat || !originLng || !destLat || !destLng) {
+        return res.status(400).json({ error: 'Missing parameters: originLat, originLng, destLat, destLng' });
+    }
+
+    const apiKey = getMapsApiKey();
+    if (!apiKey) return res.status(503).json({ error: 'Maps API key not configured.' });
+
+    try {
+        const travelMode = mode === 'walking' ? 'walking' : 'driving';
+        const params = new URLSearchParams({
+            origin:      `${originLat},${originLng}`,
+            destination: `${destLat},${destLng}`,
+            mode:        travelMode,
+            key:         apiKey,
+        });
+        const url = `https://maps.googleapis.com/maps/api/directions/json?${params}`;
+        const data = await fetchJson(url);
+
+        if (data.status !== 'OK') {
+            console.error('[/directions] Directions API error:', data.status, data.error_message);
+            return res.status(502).json({ error: `Directions API returned: ${data.status}` });
+        }
+
+        const route = data.routes[0];
+        const leg   = route.legs[0];
+
+        const points = decodePolyline(route.overview_polyline.points);
+
+        const steps = leg.steps.map(step => ({
+            instruction: stripHtml(step.html_instructions),
+            distance:    step.distance ? step.distance.text : '',
+            duration:    step.duration ? step.duration.text : '',
+            maneuver:    step.maneuver || 'straight',
+        }));
+
+        return res.status(200).json({
+            polyline:      points,
+            steps,
+            duration_text: leg.duration.text,
+            distance_text: leg.distance.text,
+        });
+
+    } catch (error) {
+        console.error('[/directions]', error.message);
+        return res.status(500).json({ error: 'Failed to fetch directions.' });
+    }
+});
+
 // ── GET /routes/:type ─────────────────────────────────────────────────────────
 app.get('/routes/:type', async (req, res) => {
     try {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chingchi_suggestion.dart';
+import '../services/routing_service.dart';
 
 class TimelineScreen extends StatefulWidget {
   final List<dynamic> segments;
@@ -39,6 +40,12 @@ class _TimelineScreenState extends State<TimelineScreen> {
 
   final Completer<GoogleMapController> _mapController = Completer();
 
+  // Road-following polyline points per segment index (from Directions API).
+  // Null means we haven't fetched yet; empty list means fetch failed → fallback.
+  final Map<int, List<LatLng>> _segPolylines = {};
+  // Turn-by-turn steps per segment index.
+  final Map<int, List<Map<String, dynamic>>> _segSteps = {};
+
   @override
   void initState() {
     super.initState();
@@ -59,6 +66,61 @@ class _TimelineScreenState extends State<TimelineScreen> {
       final mins = (seg['duration_mins'] as num?)?.toDouble() ?? 0.0;
       t = t.add(Duration(minutes: mins.round()));
       _times.add(t);
+    }
+
+    // Fetch road-following directions for walk/Chingchi segments asynchronously
+    _fetchDirections();
+  }
+
+  /// Fetches road-following polylines + turn-by-turn steps from Google Directions
+  /// API for every walking or Chingchi segment. Transit segments keep their
+  /// intermediate-stop straight lines which are accurate enough.
+  Future<void> _fetchDirections() async {
+    for (int i = 0; i < _segs.length; i++) {
+      final seg  = _segs[i];
+      final type = seg['type'] as String;
+      if (type != 'Walking' && type != 'Transfer' && type != 'Chingchi') continue;
+
+      final fromNode = seg['from'];
+      final toNode   = seg['to'];
+      if (fromNode is! Map || toNode is! Map) continue;
+
+      final oLat = (fromNode['lat'] as num?)?.toDouble();
+      final oLng = (fromNode['lng'] as num?)?.toDouble();
+      final dLat = (toNode['lat']  as num?)?.toDouble();
+      final dLng = (toNode['lng']  as num?)?.toDouble();
+      if (oLat == null || oLng == null || dLat == null || dLng == null) continue;
+
+      // Chingchi ≈ driving; walking ≈ walking
+      final travelMode =
+          (type == 'Walking' || type == 'Transfer') ? 'walking' : 'driving';
+
+      final result = await RoutingService.getDirections(
+        originLat: oLat, originLng: oLng,
+        destLat:   dLat, destLng:   dLng,
+        mode: travelMode,
+      );
+
+      if (!mounted) return;
+
+      if (result != null) {
+        final raw = result['polyline'] as List<dynamic>?;
+        if (raw != null && raw.isNotEmpty) {
+          _segPolylines[i] = raw
+              .map((p) => LatLng(
+                    (p[0] as num).toDouble(),
+                    (p[1] as num).toDouble(),
+                  ))
+              .toList();
+        }
+        final rawSteps = result['steps'] as List<dynamic>?;
+        if (rawSteps != null) {
+          _segSteps[i] = rawSteps
+              .map((s) => Map<String, dynamic>.from(s as Map))
+              .toList();
+        }
+        setState(() {}); // Refresh map / steps as each segment loads
+      }
     }
   }
 
@@ -285,15 +347,21 @@ class _TimelineScreenState extends State<TimelineScreen> {
         width = 3;
       } else if (type == 'Chingchi') {
         segColor = Colors.amber[700]!;
-        width = 4;
+        width = 5;
       } else {
         segColor = _lineColor(line);
       }
 
-      if (segPoints.length >= 2) {
+      // Prefer road-following polyline from Directions API; fall back to straight.
+      final roadPoints = _segPolylines[i];
+      final finalPoints = (roadPoints != null && roadPoints.length >= 2)
+          ? roadPoints
+          : segPoints;
+
+      if (finalPoints.length >= 2) {
         polylines.add(Polyline(
           polylineId: PolylineId('seg_$i'),
-          points: segPoints,
+          points: finalPoints,
           color: segColor,
           width: width,
           patterns: patterns,
@@ -713,15 +781,25 @@ class _TimelineScreenState extends State<TimelineScreen> {
                       ]),
                       if (open) ...[
                         const SizedBox(height: 8),
-                        _walkInstruction(
-                            Icons.arrow_forward, 'Walk towards $to'),
-                        if (distStr.isNotEmpty)
+                        // Show turn-by-turn steps if loaded from Directions API
+                        if (_segSteps[idx] != null && _segSteps[idx]!.isNotEmpty)
+                          ..._segSteps[idx]!.map((step) => _walkInstruction(
+                                _maneuverIcon(step['maneuver'] as String? ?? ''),
+                                step['instruction'] as String? ?? '',
+                                sub: step['distance'] as String? ?? '',
+                              ))
+                        else ...[
+                          // Fallback while steps load or if API unavailable
                           _walkInstruction(
-                              Icons.straighten, 'Distance: $distStr'),
-                        if (dur > 1)
-                          _walkInstruction(
-                              Icons.timer_outlined,
-                              'Approx. ${dur.round()} min on foot'),
+                              Icons.arrow_forward, 'Walk towards $to'),
+                          if (distStr.isNotEmpty)
+                            _walkInstruction(
+                                Icons.straighten, 'Distance: $distStr'),
+                          if (dur > 1)
+                            _walkInstruction(
+                                Icons.timer_outlined,
+                                'Approx. ${dur.round()} min on foot'),
+                        ],
                       ],
                     ],
                   ),
@@ -734,7 +812,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
     );
   }
 
-  Widget _walkInstruction(IconData icon, String text) {
+  Widget _walkInstruction(IconData icon, String text, {String sub = ''}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
@@ -742,13 +820,19 @@ class _TimelineScreenState extends State<TimelineScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(icon, size: 13, color: Colors.teal[400]),
+            child: Icon(icon, size: 14, color: Colors.teal[500]),
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              text,
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(text,
+                    style: TextStyle(fontSize: 12, color: Colors.grey[700])),
+                if (sub.isNotEmpty)
+                  Text(sub,
+                      style: TextStyle(fontSize: 11, color: Colors.grey[500])),
+              ],
             ),
           ),
         ],
@@ -756,10 +840,42 @@ class _TimelineScreenState extends State<TimelineScreen> {
     );
   }
 
+  /// Map a Google Directions maneuver string to a Material icon.
+  IconData _maneuverIcon(String maneuver) {
+    switch (maneuver) {
+      case 'turn-left':
+      case 'sharp-left':
+      case 'slight-left':
+        return Icons.turn_left;
+      case 'turn-right':
+      case 'sharp-right':
+      case 'slight-right':
+        return Icons.turn_right;
+      case 'uturn-left':
+      case 'uturn-right':
+        return Icons.u_turn_left;
+      case 'roundabout-left':
+      case 'roundabout-right':
+        return Icons.roundabout_left;
+      case 'merge':
+      case 'ramp-left':
+      case 'ramp-right':
+        return Icons.merge;
+      case 'fork-left':
+      case 'fork-right':
+        return Icons.fork_right;
+      case 'ferry':
+        return Icons.directions_ferry;
+      default:
+        return Icons.straight;
+    }
+  }
+
   // ── Chingchi step ─────────────────────────────────────────────────────────
 
   Widget _chingchiStep(int idx, String from, String to, double dur, double dist) {
-    final fare = dist > 0 ? (dist * 10).round() : null;
+    final fare    = dist > 0 ? (dist * 10).round() : null;
+    final open    = _expanded.contains(idx);
     final distStr = dist >= 1
         ? '${dist.toStringAsFixed(1)} km'
         : dist > 0
@@ -839,46 +955,86 @@ class _TimelineScreenState extends State<TimelineScreen> {
                                 fontSize: 13)),
                       ]),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(children: [
-                            Icon(Icons.radio_button_checked,
-                                size: 14, color: Colors.amber[700]),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(from,
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600)),
+                    GestureDetector(
+                      onTap: () => setState(() =>
+                          open ? _expanded.remove(idx) : _expanded.add(idx)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              Icon(Icons.radio_button_checked,
+                                  size: 14, color: Colors.amber[700]),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(from,
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600)),
+                              ),
+                            ]),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      [
+                                        '${dur.round()} min',
+                                        if (distStr.isNotEmpty) distStr,
+                                        if (fare != null) '~Rs. $fare',
+                                      ].join('  ·  '),
+                                      style: TextStyle(
+                                          fontSize: 12, color: Colors.amber[900]),
+                                    ),
+                                  ),
+                                  Icon(
+                                    open
+                                        ? Icons.keyboard_arrow_up
+                                        : Icons.keyboard_arrow_down,
+                                    size: 16,
+                                    color: Colors.amber[700],
+                                  ),
+                                ],
+                              ),
                             ),
-                          ]),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(
-                              [
-                                '${dur.round()} min',
-                                if (distStr.isNotEmpty) distStr,
-                                if (fare != null) '~Rs. $fare',
-                              ].join('  ·  '),
-                              style: TextStyle(
-                                  fontSize: 12, color: Colors.amber[900]),
-                            ),
-                          ),
-                          Row(children: [
-                            Icon(Icons.radio_button_unchecked,
-                                size: 14, color: Colors.amber[700]),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(to,
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600)),
-                            ),
-                          ]),
-                        ],
+                            // Turn-by-turn directions (expanded)
+                            if (open) ...[
+                              const Divider(height: 12),
+                              if (_segSteps[idx] != null &&
+                                  _segSteps[idx]!.isNotEmpty)
+                                ..._segSteps[idx]!.map((step) =>
+                                    _walkInstruction(
+                                      _maneuverIcon(
+                                          step['maneuver'] as String? ?? ''),
+                                      step['instruction'] as String? ?? '',
+                                      sub: step['distance'] as String? ?? '',
+                                    ))
+                              else
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    'Route directions loading…',
+                                    style: TextStyle(
+                                        fontSize: 12, color: Colors.amber[800]),
+                                  ),
+                                ),
+                              const SizedBox(height: 4),
+                            ],
+                            Row(children: [
+                              Icon(Icons.radio_button_unchecked,
+                                  size: 14, color: Colors.amber[700]),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(to,
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600)),
+                              ),
+                            ]),
+                          ],
+                        ),
                       ),
                     ),
                   ],
