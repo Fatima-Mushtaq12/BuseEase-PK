@@ -125,20 +125,15 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
     if (!mounted) return;
 
     final data = result.data;
-    if (data != null &&
-        (data['fastest'] != null ||
-            data['shortest'] != null ||
-            data['cheapest'] != null)) {
+    if (data != null && data.values.any((v) => v is Map<String, dynamic>)) {
+      // Read every key the backend returns (fastest/shortest/cheapest +
+      // per-mode diversity keys like mode_Metro, mode_Orange_Line, etc.)
       final raw = <_RouteOption>[];
-      if (data['fastest'] != null) {
-        raw.add(_RouteOption(data['fastest'] as Map<String, dynamic>));
-      }
-      if (data['shortest'] != null) {
-        raw.add(_RouteOption(data['shortest'] as Map<String, dynamic>));
-      }
-      if (data['cheapest'] != null) {
-        raw.add(_RouteOption(data['cheapest'] as Map<String, dynamic>));
-      }
+      data.forEach((_, value) {
+        if (value is Map<String, dynamic>) {
+          raw.add(_RouteOption(value));
+        }
+      });
       // Deduplicate: keep only routes with distinct segment signatures
       final seen = <String>{};
       final unique = <_RouteOption>[];

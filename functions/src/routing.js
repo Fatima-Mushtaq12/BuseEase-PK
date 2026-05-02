@@ -286,12 +286,12 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
         }
     }
 
-    // ── 5. Drop micro-walks (< 0.5 min) that are invisible in the UI ─────────
-    // Then merge any consecutive Transit segments that share the same line —
-    // these appear when a micro-walk between two stops of the same route
-    // gets dropped.
+    // ── 5. Drop micro-segments (< 0.5 min walk OR 0-min Chingchi) ────────────
+    // A 0-duration Chingchi appears when noWalking replaces a 0-m transfer.
     const noMicro = merged.filter(s => {
-        if (isWalkType(s.type) && (s.duration_mins || 0) < 0.5) return false;
+        const dur = s.duration_mins || 0;
+        if (isWalkType(s.type)   && dur < 0.5) return false;
+        if (s.type === 'Chingchi' && dur < 0.5) return false;
         return true;
     });
 
@@ -364,12 +364,41 @@ const findAllRoutes = (graph, startLoc, endLoc, chingchiEnabled = true, enabledM
     }
 
     const results = {};
+
+    // ── Multi-modal routes (fastest / shortest / cheapest) ────────────────────
     for (const strategy of ['fastest', 'shortest', 'cheapest']) {
         const prev = dijkstra(graph, startId, endId, strategy, enabledModes);
         const path = reconstructPath(graph, prev, startId, endId);
         if (path && path.length > 0) {
             results[strategy] = processFinalRoute(
                 path, startLoc, startStationInfo, endLoc, endStationInfo,
+                effectiveChingchi, noWalking
+            );
+        }
+    }
+
+    // ── Per-mode diversity routes ─────────────────────────────────────────────
+    // fastest/shortest/cheapest can all end up on the same transit mode (e.g.
+    // Speedo), hiding OL or Metro options entirely.  Run Dijkstra once per
+    // individual enabled transit mode so each mode gets at least one shot.
+    const ALL_TRANSIT = ['Metro', 'Speedo', 'Orange Line'];
+    const modesForDiversity = (transitModes && transitModes.length > 0)
+        ? transitModes
+        : ALL_TRANSIT;
+
+    for (const singleMode of modesForDiversity) {
+        const modeFilter = [singleMode];
+        const sStart = graph.getNearestStation(startLoc.lat, startLoc.lng, modeFilter);
+        const sEnd   = graph.getNearestStation(endLoc.lat,   endLoc.lng,   modeFilter);
+        if (!sStart.nearestNode || !sEnd.nearestNode) continue;
+        if (sStart.nearestNode.id === sEnd.nearestNode.id) continue;
+
+        const prev = dijkstra(graph, sStart.nearestNode.id, sEnd.nearestNode.id, 'fastest', modeFilter);
+        const path = reconstructPath(graph, prev, sStart.nearestNode.id, sEnd.nearestNode.id);
+        if (path && path.length > 0) {
+            const key = `mode_${singleMode.replace(/\s+/g, '_')}`;
+            results[key] = processFinalRoute(
+                path, startLoc, sStart, endLoc, sEnd,
                 effectiveChingchi, noWalking
             );
         }
