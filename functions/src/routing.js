@@ -13,7 +13,6 @@ const MODE_SPEED = {
 };
 
 // Relative fare penalty per km — used only in "cheapest" Dijkstra weight.
-// Speedo is the reference (1.0). Higher = more expensive per km used.
 const MODE_FARE_WEIGHT = {
     'Metro': 1.5,
     'Orange Line': 2.0,
@@ -39,7 +38,6 @@ const getEdgeWeight = (neighbor, strategy) => {
     switch (strategy) {
         case 'fastest': {
             const speed = MODE_SPEED[modeKey] || 25;
-            // Add a small fixed penalty for walking transfers to prefer fewer transfers
             const transferPenalty = neighbor.type === 'Walking' ? 3 : 0;
             return (distKm / speed) * 60 + transferPenalty;
         }
@@ -53,7 +51,7 @@ const getEdgeWeight = (neighbor, strategy) => {
     }
 };
 
-const dijkstra = (graph, startId, endId, strategy) => {
+const dijkstra = (graph, startId, endId, strategy, enabledModes = null) => {
     const dist = {};
     const prev = {};
     const pq = new PriorityQueue();
@@ -72,6 +70,12 @@ const dijkstra = (graph, startId, endId, strategy) => {
 
         const neighbors = graph.adjacencyList[currentId] || [];
         for (const neighbor of neighbors) {
+            if (enabledModes) {
+                const modeKey = getModeKey(neighbor.type, neighbor.line);
+                if (modeKey !== 'Walking' && modeKey !== 'Transfer' && !enabledModes.includes(modeKey)) {
+                    continue;
+                }
+            }
             const edgeWeight = getEdgeWeight(neighbor, strategy);
             const alt = dist[currentId] + edgeWeight;
             if (alt < dist[neighbor.node]) {
@@ -80,7 +84,7 @@ const dijkstra = (graph, startId, endId, strategy) => {
                     node: currentId,
                     line: neighbor.line,
                     type: neighbor.type,
-                    weight: neighbor.weight, // always raw km distance
+                    weight: neighbor.weight,
                 };
                 pq.enqueue(neighbor.node, alt);
             }
@@ -112,79 +116,59 @@ const reconstructPath = (graph, prev, startId, endId) => {
     return path;
 };
 
-const findAllRoutes = (graph, startLoc, endLoc, chingchiEnabled = true) => {
-    const startStationInfo = graph.getNearestStation(startLoc.lat, startLoc.lng);
-    const endStationInfo = graph.getNearestStation(endLoc.lat, endLoc.lng);
-
-    if (!startStationInfo.nearestNode || !endStationInfo.nearestNode) {
-        throw new Error("Could not find nearby transit stations.");
-    }
-
-    const startId = startStationInfo.nearestNode.id;
-    const endId = endStationInfo.nearestNode.id;
-
-    // If origin and destination map to the same station, return a direct trip
-    if (startId === endId) {
-        const directRoute = buildDirectRoute(startLoc, endLoc, chingchiEnabled);
-        return { fastest: directRoute, shortest: directRoute, cheapest: directRoute };
-    }
-
-    const results = {};
-    for (const strategy of ['fastest', 'shortest', 'cheapest']) {
-        const prev = dijkstra(graph, startId, endId, strategy);
-        const path = reconstructPath(graph, prev, startId, endId);
-        if (path && path.length > 0) {
-            results[strategy] = processFinalRoute(
-                path, startLoc, startStationInfo, endLoc, endStationInfo, chingchiEnabled
-            );
-        }
-    }
-
-    return results;
-};
-
+// Build a direct Chingchi (or walking) route between two coords.
+// When chingchiEnabled=true, always uses Chingchi regardless of distance.
 const buildDirectRoute = (startLoc, endLoc, chingchiEnabled) => {
     const distKm = haversineDistance(startLoc, endLoc);
-    const segments = [];
 
-    if (chingchiEnabled && distKm > 0.5) {
+    if (chingchiEnabled) {
         const t = (distKm / 20) * 60;
-        segments.push({
+        const seg = {
             type: 'Chingchi', line: 'Chingchi',
             from: { lat: startLoc.lat, lng: startLoc.lng, name: 'Your Location' },
             to:   { lat: endLoc.lat,   lng: endLoc.lng,   name: 'Your Destination' },
+            intermediateStops: [],
             distance_km: distKm, duration_mins: t,
-        });
-    } else {
-        const t = (distKm / 5) * 60;
-        segments.push({
-            type: 'Walking', line: 'Walk',
-            from: { lat: startLoc.lat, lng: startLoc.lng, name: 'Your Location' },
-            to:   { lat: endLoc.lat,   lng: endLoc.lng,   name: 'Your Destination' },
-            distance_km: distKm, duration_mins: t,
-        });
+        };
+        return {
+            duration_mins: Math.round(t),
+            total_fare_pkr: calculateFare([seg]),
+            total_distance_km: Math.round(distKm * 10) / 10,
+            segments: [seg],
+        };
     }
 
+    const t = (distKm / 5) * 60;
+    const seg = {
+        type: 'Walking', line: 'Walk',
+        from: { lat: startLoc.lat, lng: startLoc.lng, name: 'Your Location' },
+        to:   { lat: endLoc.lat,   lng: endLoc.lng,   name: 'Your Destination' },
+        intermediateStops: [],
+        distance_km: distKm, duration_mins: t,
+    };
     return {
-        duration_mins: Math.round(segments[0].duration_mins),
-        total_fare_pkr: calculateFare(segments),
+        duration_mins: Math.round(t),
+        total_fare_pkr: 0,
         total_distance_km: Math.round(distKm * 10) / 10,
-        segments,
+        segments: [seg],
     };
 };
 
-const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationInfo, chingchiEnabled) => {
+// noWalking=true: replace all walking/transfer segments with Chingchi (when chingchi enabled)
+const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationInfo, chingchiEnabled, noWalking = false) => {
     const segments = [];
     let durationMins = 0;
 
-    // 1. First-mile: get to the first transit station
+    // ── 1. First-mile ────────────────────────────────────────────────────────
     if (startStationInfo.distance > 0.05) {
-        if (chingchiEnabled && startStationInfo.distance > 0.5) {
+        // Use Chingchi when: (a) chingchi enabled AND distance > 0.5km, OR (b) noWalking requested
+        if (chingchiEnabled && (startStationInfo.distance > 0.5 || noWalking)) {
             const t = (startStationInfo.distance / 20) * 60;
             segments.push({
                 type: 'Chingchi', line: 'Chingchi',
                 from: { lat: startLoc.lat, lng: startLoc.lng, name: 'Your Location' },
                 to: startStationInfo.nearestNode,
+                intermediateStops: [],
                 distance_km: startStationInfo.distance, duration_mins: t,
             });
             durationMins += t;
@@ -194,13 +178,14 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
                 type: 'Walking', line: 'Walk to Station',
                 from: { lat: startLoc.lat, lng: startLoc.lng, name: 'Your Location' },
                 to: startStationInfo.nearestNode,
+                intermediateStops: [],
                 distance_km: startStationInfo.distance, duration_mins: t,
             });
             durationMins += t;
         }
     }
 
-    // 2. Main transit path — collapse consecutive edges on the same line into one segment
+    // ── 2. Transit path ──────────────────────────────────────────────────────
     let currentGroup = null;
 
     for (const step of path) {
@@ -210,13 +195,26 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
                 durationMins += currentGroup.duration_mins;
                 currentGroup = null;
             }
-            const t = (step.distance_km / 5) * 60;
-            segments.push({
-                type: 'Transfer', line: 'Walking',
-                from: step.from, to: step.to,
-                distance_km: step.distance_km, duration_mins: t,
-            });
-            durationMins += t;
+            // Replace intermediate walk with Chingchi if noWalking requested
+            if (noWalking && chingchiEnabled) {
+                const t = (step.distance_km / 20) * 60;
+                segments.push({
+                    type: 'Chingchi', line: 'Chingchi',
+                    from: step.from, to: step.to,
+                    intermediateStops: [],
+                    distance_km: step.distance_km, duration_mins: t,
+                });
+                durationMins += t;
+            } else {
+                const t = (step.distance_km / 5) * 60;
+                segments.push({
+                    type: 'Transfer', line: 'Walking',
+                    from: step.from, to: step.to,
+                    intermediateStops: [],
+                    distance_km: step.distance_km, duration_mins: t,
+                });
+                durationMins += t;
+            }
         } else {
             const modeKey = getModeKey(step.type, step.line);
             const speed = MODE_SPEED[modeKey] || 25;
@@ -230,9 +228,11 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
                 currentGroup = {
                     type: 'Transit', line: step.line,
                     from: step.from, to: step.to,
+                    intermediateStops: [],
                     distance_km: step.distance_km, duration_mins: segDuration,
                 };
             } else {
+                currentGroup.intermediateStops.push(step.from);
                 currentGroup.to = step.to;
                 currentGroup.distance_km += step.distance_km;
                 currentGroup.duration_mins += segDuration;
@@ -245,14 +245,15 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
         durationMins += currentGroup.duration_mins;
     }
 
-    // 3. Last-mile: reach the final destination
+    // ── 3. Last-mile ─────────────────────────────────────────────────────────
     if (endStationInfo.distance > 0.05) {
-        if (chingchiEnabled && endStationInfo.distance > 0.5) {
+        if (chingchiEnabled && (endStationInfo.distance > 0.5 || noWalking)) {
             const t = (endStationInfo.distance / 20) * 60;
             segments.push({
                 type: 'Chingchi', line: 'Chingchi',
                 from: endStationInfo.nearestNode,
                 to: { lat: endLoc.lat, lng: endLoc.lng, name: 'Your Destination' },
+                intermediateStops: [],
                 distance_km: endStationInfo.distance, duration_mins: t,
             });
             durationMins += t;
@@ -262,6 +263,7 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
                 type: 'Walking', line: 'Walk to Destination',
                 from: endStationInfo.nearestNode,
                 to: { lat: endLoc.lat, lng: endLoc.lng, name: 'Your Destination' },
+                intermediateStops: [],
                 distance_km: endStationInfo.distance, duration_mins: t,
             });
             durationMins += t;
@@ -279,7 +281,59 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
     };
 };
 
-// Backward-compat shim used by legacy routes
+const findAllRoutes = (graph, startLoc, endLoc, chingchiEnabled = true, enabledModes = null, noWalking = false) => {
+    // Chingchi effective flag
+    const effectiveChingchi = enabledModes
+        ? enabledModes.includes('Chingchi')
+        : chingchiEnabled;
+
+    // ── Only Chingchi selected: skip Dijkstra, return direct ride ────────────
+    const onlyChingchi = enabledModes &&
+        enabledModes.every(m => m === 'Chingchi') &&
+        enabledModes.includes('Chingchi');
+    if (onlyChingchi) {
+        const route = buildDirectRoute(startLoc, endLoc, true);
+        return { fastest: route, shortest: route, cheapest: route };
+    }
+
+    const startStationInfo = graph.getNearestStation(startLoc.lat, startLoc.lng);
+    const endStationInfo = graph.getNearestStation(endLoc.lat, endLoc.lng);
+
+    if (!startStationInfo.nearestNode || !endStationInfo.nearestNode) {
+        throw new Error("Could not find nearby transit stations.");
+    }
+
+    const startId = startStationInfo.nearestNode.id;
+    const endId = endStationInfo.nearestNode.id;
+
+    // Same station — return direct trip
+    if (startId === endId) {
+        const route = buildDirectRoute(startLoc, endLoc, effectiveChingchi);
+        return { fastest: route, shortest: route, cheapest: route };
+    }
+
+    const results = {};
+    for (const strategy of ['fastest', 'shortest', 'cheapest']) {
+        const prev = dijkstra(graph, startId, endId, strategy, enabledModes);
+        const path = reconstructPath(graph, prev, startId, endId);
+        if (path && path.length > 0) {
+            results[strategy] = processFinalRoute(
+                path, startLoc, startStationInfo, endLoc, endStationInfo,
+                effectiveChingchi, noWalking
+            );
+        }
+    }
+
+    // ── Fallback: no transit path found → direct Chingchi if available ───────
+    if (Object.keys(results).length === 0 && effectiveChingchi) {
+        const route = buildDirectRoute(startLoc, endLoc, true);
+        return { fastest: route, shortest: route, cheapest: route };
+    }
+
+    return results;
+};
+
+// Backward-compat shim
 const findRoute = (graph, startLoc, endLoc) => {
     const results = findAllRoutes(graph, startLoc, endLoc, true);
     return results.shortest || null;

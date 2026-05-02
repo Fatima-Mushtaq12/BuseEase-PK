@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../theme/app_theme.dart';
 import '../services/location_service.dart';
 import '../services/storage_service.dart';
@@ -166,12 +167,82 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
           if (_isLoading)
             const LinearProgressIndicator(color: AppTheme.primaryColor),
 
+          // "Use my location" option
+          _buildUseMyLocationTile(),
+
           Expanded(
             child: _isRecent && _recentSearches.isNotEmpty
                 ? _buildRecentList()
                 : _buildPredictionList(),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildUseMyLocationTile() {
+    return InkWell(
+      onTap: () async {
+        try {
+          LocationPermission perm = await Geolocator.checkPermission();
+          if (perm == LocationPermission.denied) {
+            perm = await Geolocator.requestPermission();
+          }
+          if (!mounted) return;
+          if (perm == LocationPermission.denied ||
+              perm == LocationPermission.deniedForever) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Location permission denied.')),
+            );
+            return;
+          }
+          setState(() => _isLoading = true);
+          final pos = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+          ).timeout(const Duration(seconds: 10));
+          if (!mounted) return;
+          final result = {
+            'name': 'My Location',
+            'lat': pos.latitude,
+            'lng': pos.longitude,
+          };
+          Navigator.pop(context, result);
+        } catch (e) {
+          if (mounted) {
+            setState(() => _isLoading = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Could not get location: $e')),
+            );
+          }
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppTheme.accentColor.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.my_location,
+                  color: AppTheme.accentColor, size: 18),
+            ),
+            const SizedBox(width: 14),
+            const Text(
+              'Use my current location',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.accentColor,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

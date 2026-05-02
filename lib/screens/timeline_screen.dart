@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chingchi_suggestion.dart';
 
@@ -6,12 +8,22 @@ class TimelineScreen extends StatefulWidget {
   final List<dynamic> segments;
   final String originName;
   final String destinationName;
+  final double originLat;
+  final double originLng;
+  final double destLat;
+  final double destLng;
+  final DateTime? departureTime;
 
   const TimelineScreen({
     super.key,
     required this.segments,
     required this.originName,
     required this.destinationName,
+    this.originLat = 31.5204,
+    this.originLng = 74.3587,
+    this.destLat = 31.5204,
+    this.destLng = 74.3587,
+    this.departureTime,
   });
 
   @override
@@ -25,23 +37,22 @@ class _TimelineScreenState extends State<TimelineScreen> {
   late final List<DateTime> _times;
   late final List<Map<String, dynamic>> _segs;
 
+  final Completer<GoogleMapController> _mapController = Completer();
+
   @override
   void initState() {
     super.initState();
-    // Filter out near-zero duration walking transfers (routing artefacts)
     _segs = widget.segments
         .cast<Map<String, dynamic>>()
         .where((s) {
           final type = s['type'] as String;
           final dur  = (s['duration_mins'] as num?)?.toDouble() ?? 0.0;
-          if ((type == 'Walking' || type == 'Transfer') && dur < 0.5) {
-            return false;
-          }
+          if ((type == 'Walking' || type == 'Transfer') && dur < 0.5) return false;
           return true;
         })
         .toList();
 
-    _departure = DateTime.now();
+    _departure = widget.departureTime ?? DateTime.now();
     var t = _departure;
     _times = [t];
     for (final seg in _segs) {
@@ -54,6 +65,8 @@ class _TimelineScreenState extends State<TimelineScreen> {
   String _fmt(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
+  // ── Build ─────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     final totalMins = _segs.fold<double>(
@@ -63,14 +76,12 @@ class _TimelineScreenState extends State<TimelineScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF34495E),
+        backgroundColor: AppTheme.primaryColor,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () {
-            if (Navigator.of(context).canPop()) {
-              Navigator.of(context).pop();
-            }
+            if (Navigator.of(context).canPop()) Navigator.of(context).pop();
           },
         ),
         title: const Text(
@@ -80,10 +91,10 @@ class _TimelineScreenState extends State<TimelineScreen> {
       ),
       body: Column(
         children: [
-          // ── Journey / Map tab strip ───────────────────────────────────────
+          // ── Journey / Map tab strip ──────────────────────────────────────
           Container(
+            color: AppTheme.primaryColor,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            color: const Color(0xFF34495E),
             child: Container(
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.2),
@@ -91,26 +102,23 @@ class _TimelineScreenState extends State<TimelineScreen> {
               ),
               child: Row(
                 children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => setState(() => _showMap = false),
-                      child: _tabPill('Journey', !_showMap),
-                    ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => setState(() => _showMap = true),
-                      child: _tabPill('Map', _showMap),
-                    ),
-                  ),
+                  Expanded(child: GestureDetector(
+                    onTap: () => setState(() => _showMap = false),
+                    child: _tabPill('Journey', !_showMap),
+                  )),
+                  Expanded(child: GestureDetector(
+                    onTap: () => setState(() => _showMap = true),
+                    child: _tabPill('Map', _showMap),
+                  )),
                 ],
               ),
             ),
           ),
-          // ── Time summary bar ──────────────────────────────────────────────
+          // ── Time summary bar ─────────────────────────────────────────────
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
+              color: Colors.white,
               border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
             ),
             child: Row(
@@ -121,9 +129,9 @@ class _TimelineScreenState extends State<TimelineScreen> {
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF34495E),
+                    color: AppTheme.primaryColor,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -135,91 +143,41 @@ class _TimelineScreenState extends State<TimelineScreen> {
               ],
             ),
           ),
-          // ── Content ───────────────────────────────────────────────────────
+          // ── Content ──────────────────────────────────────────────────────
           Expanded(
-            child: _showMap
-                ? _buildMapPlaceholder()
-                : ListView(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    children: _buildSteps(),
-                  ),
+            child: _showMap ? _buildMapView() : _buildJourneyView(),
           ),
         ],
       ),
     );
   }
 
-  // ── Map placeholder (full width) ─────────────────────────────────────────
+  // ── Journey view ──────────────────────────────────────────────────────────
 
-  Widget _buildMapPlaceholder() {
-    return SizedBox.expand(
-      child: Container(
-        color: const Color(0xFFE8EFF0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.1),
-                      blurRadius: 16),
-                ],
-              ),
-              child: const Icon(Icons.map_outlined,
-                  size: 40, color: Color(0xFF34495E)),
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              'Map View',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF34495E),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${widget.originName} → ${widget.destinationName}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, color: Colors.grey),
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Interactive map coming soon',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ],
-        ),
-      ),
+  Widget _buildJourneyView() {
+    return ListView(
+      padding: const EdgeInsets.only(top: 12, bottom: 40),
+      children: _buildSteps(),
     );
   }
-
-  // ── Build step list (Google Maps-style) ───────────────────────────────────
 
   List<Widget> _buildSteps() {
     final steps = <Widget>[];
 
-    // Origin row
+    // Origin
     steps.add(_originDestRow(
-      name: widget.originName,
-      time: _fmt(_departure),
-      isOrigin: true,
-    ));
+        name: widget.originName, time: _fmt(_departure), isOrigin: true));
 
     for (int i = 0; i < _segs.length; i++) {
       final seg  = _segs[i];
       final type = seg['type'] as String;
       final dur  = (seg['duration_mins'] as num?)?.toDouble() ?? 0.0;
-      final dist = (seg['distance_km']   as num?)?.toDouble() ?? 0.0;
+      final dist = (seg['distance_km'] as num?)?.toDouble() ?? 0.0;
       final from = _nodeName(seg['from']);
       final to   = _nodeName(seg['to']);
       final line = seg['line'] as String? ?? '';
+      final intermediateStops =
+          (seg['intermediateStops'] as List<dynamic>?) ?? const [];
 
       switch (type) {
         case 'Walking':
@@ -239,22 +197,121 @@ class _TimelineScreenState extends State<TimelineScreen> {
         case 'Chingchi':
           steps.add(_chingchiStep(i, from, to, dur, dist));
         default:
-          steps.add(_transitStep(i, from, to, line, dur));
+          steps.add(_transitStep(i, seg, from, to, line, dur, intermediateStops));
       }
     }
 
-    // Destination row
+    // Destination
     steps.add(_originDestRow(
-      name: widget.destinationName,
-      time: _fmt(_times.last),
-      isOrigin: false,
-    ));
-
+        name: widget.destinationName, time: _fmt(_times.last), isOrigin: false));
     steps.add(const SizedBox(height: 32));
     return steps;
   }
 
-  // ── Origin / Destination rows ─────────────────────────────────────────────
+  // ── Google Maps view ─────────────────────────────────────────────────────
+
+  Widget _buildMapView() {
+    final origin = LatLng(widget.originLat, widget.originLng);
+    final dest   = LatLng(widget.destLat,   widget.destLng);
+    final center = LatLng(
+      (widget.originLat + widget.destLat) / 2,
+      (widget.originLng + widget.destLng) / 2,
+    );
+
+    // Build polyline: origin → segment stops (including intermediates) → dest
+    final polyPoints = <LatLng>[origin];
+    for (final seg in _segs) {
+      // Add intermediate stops for more accurate route shape
+      final intermediates = (seg['intermediateStops'] as List<dynamic>?) ?? const [];
+      for (final stop in intermediates) {
+        if (stop is Map && stop['lat'] != null && stop['lng'] != null) {
+          polyPoints.add(LatLng(
+            (stop['lat'] as num).toDouble(),
+            (stop['lng'] as num).toDouble(),
+          ));
+        }
+      }
+      // Add the segment's end node
+      final to = seg['to'];
+      if (to is Map && to['lat'] != null && to['lng'] != null) {
+        polyPoints.add(LatLng(
+          (to['lat'] as num).toDouble(),
+          (to['lng'] as num).toDouble(),
+        ));
+      }
+    }
+    polyPoints.add(dest);
+
+    // Build per-segment colored polylines
+    final polylines = <Polyline>{};
+    int pointIdx = 1; // start after origin
+    for (int i = 0; i < _segs.length; i++) {
+      final seg  = _segs[i];
+      final type = seg['type'] as String;
+      final line = seg['line'] as String? ?? '';
+      final intermediates = (seg['intermediateStops'] as List<dynamic>?) ?? const [];
+      final segPointCount = intermediates.length + 1; // intermediates + to node
+
+      final segPoints = <LatLng>[polyPoints[pointIdx - 1]];
+      for (int j = 0; j < segPointCount && pointIdx < polyPoints.length; j++) {
+        segPoints.add(polyPoints[pointIdx++]);
+      }
+
+      Color segColor;
+      List<PatternItem> patterns = [];
+      if (type == 'Walking' || type == 'Transfer') {
+        segColor = Colors.teal;
+        patterns = [PatternItem.dash(10), PatternItem.gap(5)];
+      } else if (type == 'Chingchi') {
+        segColor = Colors.amber[700]!;
+      } else {
+        segColor = _lineColor(line);
+      }
+
+      polylines.add(Polyline(
+        polylineId: PolylineId('seg_$i'),
+        points: segPoints,
+        color: segColor,
+        width: type == 'Walking' || type == 'Transfer' ? 3 : 5,
+        patterns: patterns,
+      ));
+    }
+    // Final leg from last segment end to destination
+    if (polyPoints.isNotEmpty) {
+      final lastSeg = polyPoints[polyPoints.length - 2];
+      polylines.add(Polyline(
+        polylineId: const PolylineId('final_leg'),
+        points: [lastSeg, dest],
+        color: Colors.teal,
+        width: 3,
+        patterns: [PatternItem.dash(10), PatternItem.gap(5)],
+      ));
+    }
+
+    return GoogleMap(
+      initialCameraPosition: CameraPosition(target: center, zoom: 12),
+      onMapCreated: (c) => _mapController.complete(c),
+      markers: {
+        Marker(
+          markerId: const MarkerId('origin'),
+          position: origin,
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+          infoWindow: InfoWindow(title: widget.originName),
+        ),
+        Marker(
+          markerId: const MarkerId('dest'),
+          position: dest,
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
+          infoWindow: InfoWindow(title: widget.destinationName),
+        ),
+      },
+      polylines: polylines,
+      myLocationButtonEnabled: false,
+      zoomControlsEnabled: true,
+    );
+  }
+
+  // ── Origin / Destination row ──────────────────────────────────────────────
 
   Widget _originDestRow({
     required String name,
@@ -271,13 +328,12 @@ class _TimelineScreenState extends State<TimelineScreen> {
               time,
               textAlign: TextAlign.right,
               style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey[600],
-              ),
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.grey[600]),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 14),
           Container(
             width: 14,
             height: 14,
@@ -287,220 +343,251 @@ class _TimelineScreenState extends State<TimelineScreen> {
               border: Border.all(color: Colors.white, width: 2),
               boxShadow: [
                 BoxShadow(
-                    color: (isOrigin ? AppTheme.primaryColor : Colors.red)
-                        .withValues(alpha: 0.4),
-                    blurRadius: 6),
+                  color: (isOrigin ? AppTheme.primaryColor : Colors.red)
+                      .withValues(alpha: 0.4),
+                  blurRadius: 6,
+                ),
               ],
             ),
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              name,
-              style: const TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.bold),
-            ),
+            child: Text(name,
+                style: const TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
     );
   }
 
-  // ── Transit step (Google Maps card style) ─────────────────────────────────
+  // ── Transit step ──────────────────────────────────────────────────────────
 
-  Widget _transitStep(int idx, String from, String to, String line, double dur) {
-    final color   = _lineColor(line);
-    final open    = _expanded.contains(idx);
-    final stops   = (dur / 2).ceil().clamp(1, 30);
-    final dest    = to.split(',').first.trim();
+  Widget _transitStep(
+    int idx,
+    Map<String, dynamic> seg,
+    String from,
+    String to,
+    String line,
+    double dur,
+    List<dynamic> intermediateStops,
+  ) {
+    final color    = _lineColor(line);
+    final open     = _expanded.contains(idx);
+    final stopCount = intermediateStops.length + 2; // board + intermediates + alight
+    final dest     = to.split(',').first.trim();
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    return IntrinsicHeight(
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Time column
+          // ── Left: timestamp + vertical line ─────────────────────────────
           SizedBox(
-            width: 52,
+            width: 68,
             child: Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Text(
-                _fmt(_times[idx]),
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey[600]),
+              padding: const EdgeInsets.only(right: 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14, right: 14),
+                    child: Text(
+                      _fmt(_times[idx]),
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.grey[600]),
+                    ),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: Container(
+                        width: 4,
+                        color: color,
+                        margin: const EdgeInsets.only(right: 14),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(width: 16),
-          // Dot + vertical line
-          Column(
-            children: [
-              const SizedBox(height: 14),
-              Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  border: Border.all(color: color, width: 2.5),
-                ),
-              ),
-              Container(width: 4, height: 60, color: color),
-            ],
-          ),
-          const SizedBox(width: 14),
-          // Card
-          Expanded(
+          // ── Dot on line ──────────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
             child: Container(
+              width: 14,
+              height: 14,
               decoration: BoxDecoration(
+                shape: BoxShape.circle,
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey[200]!),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                border: Border.all(color: color, width: 2.5),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Colored header
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
+            ),
+          ),
+          const SizedBox(width: 12),
+          // ── Card ─────────────────────────────────────────────────────────
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 8, right: 16),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey[200]!),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.hardEdge,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Colored header
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
                       color: color,
-                      borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(11)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(_lineIcon(line), color: Colors.white, size: 16),
-                        const SizedBox(width: 6),
-                        Text(
-                          _shortName(line),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Icon(Icons.arrow_forward,
-                            color: Colors.white70, size: 14),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            'Towards $dest',
+                      child: Row(
+                        children: [
+                          Icon(_lineIcon(line), color: Colors.white, size: 16),
+                          const SizedBox(width: 6),
+                          Text(
+                            _shortName(line),
                             style: const TextStyle(
-                                color: Colors.white70, fontSize: 12),
-                            overflow: TextOverflow.ellipsis,
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Body
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Board at
-                        Row(
-                          children: [
-                            Icon(Icons.radio_button_checked,
-                                size: 14, color: color),
-                            const SizedBox(width: 6),
-                            Text(from,
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                        // Stops count + expand
-                        GestureDetector(
-                          onTap: () => setState(() => open
-                              ? _expanded.remove(idx)
-                              : _expanded.add(idx)),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 14,
-                                  margin: const EdgeInsets.only(right: 6),
-                                  child: Container(
-                                    width: 2,
-                                    height: 22,
-                                    color: color.withValues(alpha: 0.3),
-                                    margin: const EdgeInsets.symmetric(
-                                        horizontal: 6),
-                                  ),
-                                ),
-                                Text(
-                                  '$stops stops · ${dur.round()} min',
-                                  style: TextStyle(
-                                      fontSize: 12, color: Colors.grey[600]),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  open
-                                      ? Icons.keyboard_arrow_up
-                                      : Icons.keyboard_arrow_down,
-                                  size: 16,
-                                  color: Colors.grey,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (open) ...[
-                          Padding(
-                            padding: const EdgeInsets.only(left: 20, bottom: 6),
-                            child: Row(
-                              children: [
-                                Icon(Icons.circle_outlined,
-                                    size: 12, color: Colors.grey[400]),
-                                const SizedBox(width: 6),
-                                Text(to,
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.grey[600])),
-                              ],
+                          const SizedBox(width: 6),
+                          const Icon(Icons.arrow_forward,
+                              color: Colors.white70, size: 14),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              'Towards $dest',
+                              style: const TextStyle(
+                                  color: Colors.white70, fontSize: 12),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
-                        // Alight at
-                        Row(
+                      ),
+                    ),
+                    // Board stop
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                      child: Row(
+                        children: [
+                          Icon(Icons.radio_button_checked,
+                              size: 15, color: color),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              from,
+                              style: const TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // Stop count + expand toggle
+                    GestureDetector(
+                      onTap: () => setState(() =>
+                          open ? _expanded.remove(idx) : _expanded.add(idx)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        child: Row(
                           children: [
-                            Icon(Icons.radio_button_unchecked,
-                                size: 14, color: color),
-                            const SizedBox(width: 6),
-                            Text(dest,
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600)),
+                            Container(
+                              width: 2,
+                              height: 20,
+                              color: color.withValues(alpha: 0.3),
+                              margin: const EdgeInsets.only(left: 7, right: 14),
+                            ),
+                            Text(
+                              stopCount > 2
+                                  ? '$stopCount stops · ${dur.round()} min'
+                                  : '${dur.round()} min',
+                              style: TextStyle(
+                                  fontSize: 12, color: Colors.grey[600]),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Operated by ${_operator(line)}',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.grey[400]),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const Spacer(),
+                            if (intermediateStops.isNotEmpty)
+                              Icon(
+                                open
+                                    ? Icons.keyboard_arrow_up
+                                    : Icons.keyboard_arrow_down,
+                                size: 16,
+                                color: Colors.grey,
+                              ),
                           ],
                         ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2, left: 20),
-                          child: Text(
-                            'Operated by ${_operator(line)}',
-                            style: TextStyle(
-                                fontSize: 11, color: Colors.grey[500]),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                    // Intermediate stops (expanded)
+                    if (open && intermediateStops.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(left: 35, right: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: intermediateStops.map((stop) {
+                            final stopName = stop is Map
+                                ? (stop['name'] as String? ?? '—')
+                                : stop.toString();
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(children: [
+                                Icon(Icons.circle,
+                                    size: 7, color: color.withValues(alpha: 0.6)),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    stopName,
+                                    style: TextStyle(
+                                        fontSize: 12, color: Colors.grey[600]),
+                                  ),
+                                ),
+                              ]),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
+                    // Alight stop
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                      child: Row(
+                        children: [
+                          Icon(Icons.radio_button_unchecked,
+                              size: 15, color: color),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              to,
+                              style: const TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -512,63 +599,93 @@ class _TimelineScreenState extends State<TimelineScreen> {
   // ── Walking step ──────────────────────────────────────────────────────────
 
   Widget _walkStep(int idx, String from, String to, double dur, double dist) {
-    final open = _expanded.contains(idx);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+    final open    = _expanded.contains(idx);
+    final distStr = dist >= 1
+        ? '${dist.toStringAsFixed(1)} km'
+        : dist > 0
+            ? '${(dist * 1000).round()} m'
+            : '';
+
+    return IntrinsicHeight(
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Left: timestamp + dotted line
           SizedBox(
-            width: 52,
-            child: Text(
-              _fmt(_times[idx]),
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey[500]),
+            width: 68,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, right: 14),
+                  child: Text(
+                    _fmt(_times[idx]),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.grey[500]),
+                  ),
+                ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: Container(
+                      width: 2,
+                      margin: const EdgeInsets.only(right: 14, top: 4),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          left: BorderSide(
+                            color: Colors.teal[300]!,
+                            width: 2,
+                            style: BorderStyle.solid,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 16),
-          // Dotted line
-          Column(
-            children: [
-              Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  border: Border.all(color: Colors.grey[400]!, width: 2),
-                ),
+          // Dot
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white,
+                border: Border.all(color: Colors.grey[400]!, width: 2),
               ),
-              _dottedSeg(Colors.teal[300]!, 32),
-            ],
+            ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
+          // Walk card
           Expanded(
-            child: GestureDetector(
-              onTap: () => setState(
-                  () => open ? _expanded.remove(idx) : _expanded.add(idx)),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.grey[50],
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.grey[200]!),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 6, right: 16),
+              child: GestureDetector(
+                onTap: () => setState(() =>
+                    open ? _expanded.remove(idx) : _expanded.add(idx)),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[50],
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey[200]!),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
                         Icon(Icons.directions_walk,
                             size: 16, color: Colors.grey[600]),
                         const SizedBox(width: 6),
                         Text(
                           'Walk ${dur.round()} min'
-                          '${dist > 0 ? '  ·  ${dist.toStringAsFixed(2)} km' : ''}',
+                          '${distStr.isNotEmpty ? '  ·  $distStr' : ''}',
                           style: TextStyle(
                               fontSize: 13, color: Colors.grey[700]),
                         ),
@@ -578,22 +695,47 @@ class _TimelineScreenState extends State<TimelineScreen> {
                               ? Icons.keyboard_arrow_up
                               : Icons.keyboard_arrow_down,
                           size: 16,
-                          color: Colors.grey,
+                          color: Colors.grey[400],
                         ),
+                      ]),
+                      if (open) ...[
+                        const SizedBox(height: 8),
+                        _walkInstruction(
+                            Icons.arrow_forward, 'Walk towards $to'),
+                        if (distStr.isNotEmpty)
+                          _walkInstruction(
+                              Icons.straighten, 'Distance: $distStr'),
+                        if (dur > 1)
+                          _walkInstruction(
+                              Icons.timer_outlined,
+                              'Approx. ${dur.round()} min on foot'),
                       ],
-                    ),
-                    if (open)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6, left: 22),
-                        child: Text(
-                          'Walk towards $to',
-                          style: TextStyle(
-                              fontSize: 12, color: Colors.grey[600]),
-                        ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _walkInstruction(IconData icon, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 13, color: Colors.teal[400]),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
             ),
           ),
         ],
@@ -604,84 +746,130 @@ class _TimelineScreenState extends State<TimelineScreen> {
   // ── Chingchi step ─────────────────────────────────────────────────────────
 
   Widget _chingchiStep(int idx, String from, String to, double dur, double dist) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    final fare = dist > 0 ? (dist * 10).round() : null;
+    final distStr = dist >= 1
+        ? '${dist.toStringAsFixed(1)} km'
+        : dist > 0
+            ? '${(dist * 1000).round()} m'
+            : '';
+
+    return IntrinsicHeight(
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Left: timestamp + colored line
           SizedBox(
-            width: 52,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Text(
-                _fmt(_times[idx]),
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey[600]),
+            width: 68,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 14, right: 14),
+                  child: Text(
+                    _fmt(_times[idx]),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.grey[600]),
+                  ),
+                ),
+                Expanded(
+                  child: Container(
+                    width: 4,
+                    color: Colors.amber[400],
+                    margin: const EdgeInsets.only(right: 14, top: 2),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Dot
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.amber[700],
+                border: Border.all(color: Colors.white, width: 2),
               ),
             ),
           ),
-          const SizedBox(width: 16),
-          Column(
-            children: [
-              const SizedBox(height: 14),
-              Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.amber[700],
-                  border: Border.all(color: Colors.white, width: 2),
-                ),
-              ),
-              Container(
-                  width: 4, height: 50, color: Colors.amber[300]),
-            ],
-          ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
+          // Chingchi card
           Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.amber[50],
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.amber[200]!),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 8, right: 16),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.amber[50],
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amber[200]!),
+                ),
+                clipBehavior: Clip.hardEdge,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
                       color: Colors.amber[700],
-                      borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(11)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.electric_rickshaw,
+                      child: const Row(children: [
+                        Icon(Icons.electric_rickshaw,
                             color: Colors.white, size: 16),
-                        const SizedBox(width: 6),
-                        const Text('Chingchi Rickshaw',
+                        SizedBox(width: 6),
+                        Text('Chingchi Rickshaw',
                             style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13)),
-                      ],
+                      ]),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      '${dur.round()} min'
-                      '${dist > 0 ? '  ·  ${dist.toStringAsFixed(1)} km  ·  ~Rs. ${(dist * 10).round()}' : ''}',
-                      style: TextStyle(
-                          fontSize: 13, color: Colors.amber[900]),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Icon(Icons.radio_button_checked,
+                                size: 14, color: Colors.amber[700]),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(from,
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600)),
+                            ),
+                          ]),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Text(
+                              [
+                                '${dur.round()} min',
+                                if (distStr.isNotEmpty) distStr,
+                                if (fare != null) '~Rs. $fare',
+                              ].join('  ·  '),
+                              style: TextStyle(
+                                  fontSize: 12, color: Colors.amber[900]),
+                            ),
+                          ),
+                          Row(children: [
+                            Icon(Icons.radio_button_unchecked,
+                                size: 14, color: Colors.amber[700]),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(to,
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600)),
+                            ),
+                          ]),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -690,26 +878,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
     );
   }
 
-  // ── Dotted segment line ───────────────────────────────────────────────────
-
-  Widget _dottedSeg(Color color, double height) {
-    final count = (height / 7).floor().clamp(1, 20);
-    return SizedBox(
-      height: height,
-      width: 4,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: List.generate(
-          count,
-          (_) => Container(
-            width: 4,
-            height: 4,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-        ),
-      ),
-    );
-  }
+  // ── Helpers ───────────────────────────────────────────────────────────────
 
   Widget _tabPill(String label, bool active) {
     return Container(
@@ -722,15 +891,13 @@ class _TimelineScreenState extends State<TimelineScreen> {
         child: Text(
           label,
           style: TextStyle(
-            color: active ? const Color(0xFF34495E) : Colors.white70,
+            color: active ? AppTheme.primaryColor : Colors.white70,
             fontWeight: FontWeight.bold,
           ),
         ),
       ),
     );
   }
-
-  // ── Helpers ───────────────────────────────────────────────────────────────
 
   String _nodeName(dynamic node) {
     if (node == null) return widget.destinationName;
@@ -739,9 +906,9 @@ class _TimelineScreenState extends State<TimelineScreen> {
   }
 
   Color _lineColor(String line) {
-    if (line.contains('Orange'))  return Colors.deepOrange;
-    if (line.contains('Metro'))   return const Color(0xFF2E7D32);
-    if (line.contains('Speedo'))  return const Color(0xFF1565C0);
+    if (line.contains('Orange'))   return Colors.deepOrange;
+    if (line.contains('Metro'))    return const Color(0xFF2E7D32);
+    if (line.contains('Speedo'))   return const Color(0xFF1565C0);
     if (line.contains('Chingchi')) return Colors.amber[700]!;
     return Colors.grey[600]!;
   }
@@ -753,9 +920,9 @@ class _TimelineScreenState extends State<TimelineScreen> {
   }
 
   String _shortName(String line) {
-    if (line.contains('Metro'))    return 'Metro Bus';
-    if (line.contains('Orange'))   return 'Orange Line';
-    if (line.startsWith('Speedo ')) return line.substring(7);
+    if (line.contains('Metro'))      return 'Metro Bus';
+    if (line.contains('Orange'))     return 'Orange Line';
+    if (line.startsWith('Speedo '))  return line.substring(7);
     return line;
   }
 

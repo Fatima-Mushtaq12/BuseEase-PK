@@ -22,7 +22,8 @@ class RoutingService {
     double startLng,
     double endLat,
     double endLng, {
-    bool chingchiEnabled = true,
+    Set<String> enabledModes = const {'metro', 'speedo', 'orange', 'chingchi'},
+    bool noWalking = false,
   }) async {
     try {
       final response = await http
@@ -32,7 +33,9 @@ class RoutingService {
             body: json.encode({
               'startLocation': {'lat': startLat, 'lng': startLng},
               'endLocation': {'lat': endLat, 'lng': endLng},
-              'chingchiEnabled': chingchiEnabled,
+              'chingchiEnabled': enabledModes.contains('chingchi'),
+              'enabledModes': enabledModes.toList(),
+              'noWalking': noWalking,
             }),
           )
           .timeout(const Duration(seconds: 15));

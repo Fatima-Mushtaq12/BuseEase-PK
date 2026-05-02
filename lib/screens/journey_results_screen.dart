@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
-import '../widgets/route_card.dart';
-import '../widgets/advanced_options_sheet.dart';
 import 'timeline_screen.dart';
 import '../services/routing_service.dart';
 
@@ -9,43 +7,77 @@ class JourneyResultsScreen extends StatefulWidget {
   final Map<String, dynamic> origin;
   final Map<String, dynamic> destination;
   final bool chingchiEnabled;
+  final Set<String> enabledModes;
+  final DateTime departureTime;
+  final String timeMode; // 'now' | 'after' | 'by'
 
   const JourneyResultsScreen({
     super.key,
     required this.origin,
     required this.destination,
     this.chingchiEnabled = true,
-  });
+    this.enabledModes = const {'metro', 'speedo', 'orange', 'chingchi'},
+    DateTime? departureTime,
+    this.timeMode = 'now',
+  }) : departureTime = departureTime ?? const _NowPlaceholder();
 
   @override
   State<JourneyResultsScreen> createState() => _JourneyResultsScreenState();
 }
 
-class _JourneyResultsScreenState extends State<JourneyResultsScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+// Trick: const-friendly "use DateTime.now() at runtime"
+class _NowPlaceholder implements DateTime {
+  const _NowPlaceholder();
+  @override dynamic noSuchMethod(Invocation i) => DateTime.now();
+}
 
-  Map<String, dynamic>? _fastest;
-  Map<String, dynamic>? _shortest;
-  Map<String, dynamic>? _cheapest;
+class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
+  List<_RouteOption> _allRoutes = [];
   bool _isLoading = true;
   bool _isNetworkError = false;
   String? _errorMessage;
 
+  // Filter state
+  int _maxWalkMins = 999;
+  bool _noWalking = false;
+  late Set<String> _filterModes;
+
+  // Time offset applied to the base departure time (Earlier/Later)
+  int _timeOffsetMins = 0;
+
+  late DateTime _baseTime;
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _filterModes = Set<String>.from(widget.enabledModes);
+    _baseTime = widget.departureTime is _NowPlaceholder
+        ? DateTime.now()
+        : widget.departureTime;
     _fetchRoutes();
   }
 
+  DateTime get _effectiveDepTime =>
+      _baseTime.add(Duration(minutes: _timeOffsetMins));
+
+  bool get _canGoEarlier =>
+      // Can't go before the user's selected departure when mode is 'after'
+      !(widget.timeMode == 'after' && _timeOffsetMins <= 0);
+
   Future<void> _fetchRoutes() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _isNetworkError = false;
+    });
+
     final result = await RoutingService.getRoutes(
       (widget.origin['lat'] as num).toDouble(),
       (widget.origin['lng'] as num).toDouble(),
       (widget.destination['lat'] as num).toDouble(),
       (widget.destination['lng'] as num).toDouble(),
-      chingchiEnabled: widget.chingchiEnabled,
+      enabledModes: _filterModes,
+      noWalking: _noWalking,
     );
 
     if (!mounted) return;
@@ -55,10 +87,25 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
         (data['fastest'] != null ||
             data['shortest'] != null ||
             data['cheapest'] != null)) {
+      final raw = <_RouteOption>[];
+      if (data['fastest'] != null) {
+        raw.add(_RouteOption('FASTEST', data['fastest'] as Map<String, dynamic>));
+      }
+      if (data['shortest'] != null) {
+        raw.add(_RouteOption('SHORTEST', data['shortest'] as Map<String, dynamic>));
+      }
+      if (data['cheapest'] != null) {
+        raw.add(_RouteOption('CHEAPEST', data['cheapest'] as Map<String, dynamic>));
+      }
+      // Deduplicate: keep only routes with distinct segment signatures
+      final seen = <String>{};
+      final unique = <_RouteOption>[];
+      for (final r in raw) {
+        final sig = _routeSignature(r.data);
+        if (seen.add(sig)) unique.add(r);
+      }
       setState(() {
-        _fastest  = data['fastest']  as Map<String, dynamic>?;
-        _shortest = data['shortest'] as Map<String, dynamic>?;
-        _cheapest = data['cheapest'] as Map<String, dynamic>?;
+        _allRoutes = unique;
         _isLoading = false;
       });
     } else {
@@ -72,135 +119,170 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
     }
   }
 
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
+  /// Signature = ordered segment types+lines, used for deduplication
+  String _routeSignature(Map<String, dynamic> route) {
+    final segs = route['segments'] as List<dynamic>;
+    return segs.map((s) {
+      final seg = s as Map<String, dynamic>;
+      return '${seg['type']}_${(seg['line'] ?? '')}';
+    }).join('|');
   }
 
-  void _showAdvancedOptions() {
+  List<_RouteOption> get _filteredRoutes {
+    return _allRoutes.where((r) {
+      final segs = r.data['segments'] as List<dynamic>;
+      final chingchiInModes = _filterModes.contains('chingchi');
+
+      // No-walking filter: when Chingchi is enabled the backend already replaced
+      // walking with Chingchi, so only hard-reject if Chingchi is also off.
+      if (_noWalking && !chingchiInModes) {
+        final hasWalk = segs.any((s) {
+          final type = (s as Map<String, dynamic>)['type'] as String;
+          return type == 'Walking' || type == 'Transfer';
+        });
+        if (hasWalk) return false;
+      }
+
+      // Max walk filter: skip when Chingchi replaces walks (noWalking + chingchi)
+      if (_maxWalkMins < 999 && !(_noWalking && chingchiInModes)) {
+        final walkMins = segs
+            .where((s) =>
+                (s as Map<String, dynamic>)['type'] == 'Walking' ||
+                s['type'] == 'Transfer')
+            .fold<double>(
+                0,
+                (sum, s) =>
+                    sum + ((s['duration_mins'] as num?)?.toDouble() ?? 0));
+        if (walkMins > _maxWalkMins) return false;
+      }
+
+      // Mode filter — routes containing a disabled mode are rejected
+      for (final seg in segs) {
+        final s    = seg as Map<String, dynamic>;
+        final type = s['type'] as String;
+        final line = s['line'] as String? ?? '';
+        if (type == 'Transit') {
+          if (line.contains('Metro')  && !_filterModes.contains('metro'))   return false;
+          if (line.contains('Speedo') && !_filterModes.contains('speedo'))  return false;
+          if (line.contains('Orange') && !_filterModes.contains('orange'))  return false;
+        }
+        if (type == 'Chingchi' && !chingchiInModes) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  void _showFilterSheet() {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => const AdvancedOptionsSheet(),
+      builder: (_) => _FilterSheet(
+        maxWalkMins: _maxWalkMins,
+        noWalking: _noWalking,
+        filterModes: Set<String>.from(_filterModes),
+        onApply: (walkMins, noWalk, modes) {
+          final modesChanged = !modes.containsAll(_filterModes) ||
+              !_filterModes.containsAll(modes);
+          final walkingChanged = noWalk != _noWalking;
+          setState(() {
+            _maxWalkMins = walkMins;
+            _noWalking   = noWalk;
+            _filterModes = modes;
+          });
+          if (modesChanged || walkingChanged) _fetchRoutes();
+        },
+      ),
     );
   }
 
-  // ── Build ────────────────────────────────────────────────────────────────────
+  // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
-      appBar: _buildAppBar(),
-      body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppTheme.primaryColor),
+      body: Column(
+        children: [
+          _buildHeader(),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator(
+                    color: AppTheme.primaryColor))
+                : _errorMessage != null
+                    ? _buildError()
+                    : _buildRouteList(),
+          ),
+        ],
+      ),
+      floatingActionButton: (!_isLoading && _errorMessage == null)
+          ? FloatingActionButton.small(
+              backgroundColor: AppTheme.primaryColor,
+              onPressed: _showFilterSheet,
+              tooltip: 'Filter',
+              child: const Icon(Icons.tune, color: Colors.white),
             )
-          : _errorMessage != null
-              ? _buildError()
-              : Column(
-                  children: [
-                    _buildTabBar(),
-                    Expanded(
-                      child: TabBarView(
-                        controller: _tabController,
-                        children: [
-                          _buildRouteTab(_fastest,  badge: 'FASTEST'),
-                          _buildRouteTab(_shortest, badge: 'SHORTEST'),
-                          _buildRouteTab(_cheapest, badge: 'CHEAPEST'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+          : null,
     );
   }
 
-  // ── AppBar ───────────────────────────────────────────────────────────────────
+  // ── Header ─────────────────────────────────────────────────────────────────
 
-  PreferredSizeWidget _buildAppBar() {
-    return AppBar(
-      backgroundColor: AppTheme.primaryColor,
-      elevation: 0,
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back, color: Colors.white),
-        onPressed: () => Navigator.pop(context),
+  Widget _buildHeader() {
+    final dep = _effectiveDepTime;
+    final timeStr =
+        '${dep.hour.toString().padLeft(2, '0')}:${dep.minute.toString().padLeft(2, '0')}';
+
+    return Container(
+      color: AppTheme.primaryColor,
+      padding: EdgeInsets.only(
+        top: MediaQuery.of(context).padding.top + 4,
+        left: 8,
+        right: 16,
+        bottom: 12,
       ),
-      title: Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Journey Results',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-            ),
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.arrow_back, color: Colors.white),
+                onPressed: () => Navigator.pop(context),
+              ),
+              const Text('Journey Results',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold)),
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.star_border, color: Colors.white),
+                onPressed: () {},
+              ),
+            ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            '${widget.origin['name']} → ${widget.destination['name']}',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.8),
-              fontSize: 12,
-            ),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.tune, color: Colors.white),
-          onPressed: _showAdvancedOptions,
-        ),
-      ],
-    );
-  }
-
-  // ── Tab bar ──────────────────────────────────────────────────────────────────
-
-  Widget _buildTabBar() {
-    return Container(
-      color: AppTheme.white,
-      child: TabBar(
-        controller: _tabController,
-        labelColor: AppTheme.primaryColor,
-        unselectedLabelColor: AppTheme.textLight,
-        indicatorColor: AppTheme.accentColor,
-        indicatorWeight: 3,
-        tabs: const [
-          Tab(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+          Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.flash_on, size: 16),
-                SizedBox(width: 4),
-                Text('Fastest',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              ],
-            ),
-          ),
-          Tab(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.straighten, size: 16),
-                SizedBox(width: 4),
-                Text('Shortest',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              ],
-            ),
-          ),
-          Tab(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.savings, size: 16),
-                SizedBox(width: 4),
-                Text('Cheapest',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                Text('From: ${widget.origin['name']}',
+                    style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                        fontStyle: FontStyle.italic),
+                    overflow: TextOverflow.ellipsis),
+                Text('To: ${widget.destination['name']}',
+                    style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                        fontStyle: FontStyle.italic),
+                    overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 2),
+                Text('Today at $timeStr',
+                    style: const TextStyle(
+                        color: Colors.white60, fontSize: 12)),
               ],
             ),
           ),
@@ -209,103 +291,302 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
     );
   }
 
-  // ── Route tab ────────────────────────────────────────────────────────────────
+  // ── Route list ─────────────────────────────────────────────────────────────
 
-  Widget _buildRouteTab(Map<String, dynamic>? route, {required String badge}) {
-    if (route == null) {
-      return const Center(child: Text('No route available for this option.'));
-    }
-
-    final rawSegments = route['segments'] as List<dynamic>;
-    final uiSegments  = _toUiSegments(rawSegments);
+  Widget _buildRouteList() {
+    final filtered = _filteredRoutes;
+    final dep = _effectiveDepTime;
+    // End of service: 22:00 same day
+    final endOfService = DateTime(dep.year, dep.month, dep.day, 22, 0);
+    final depAfterEnd  = dep.isAfter(endOfService);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.zero,
       children: [
-        RouteCard(
-          durationMins:    (route['duration_mins']     as num).round(),
-          totalFarePkr:    (route['total_fare_pkr']    as num).round(),
-          totalDistanceKm: (route['total_distance_km'] as num? ?? 0).toDouble(),
-          badge:           badge,
-          segments:        uiSegments,
-          destName:        widget.destination['name'] as String,
+        // Earlier button — disabled when at/before base time for 'after' mode
+        _timeshiftBtn(
+          icon: Icons.keyboard_arrow_up,
+          label: 'Earlier',
+          enabled: _canGoEarlier,
           onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => TimelineScreen(
-                  segments:        rawSegments,
-                  originName:      widget.origin['name']      as String,
-                  destinationName: widget.destination['name'] as String,
-                ),
-              ),
-            );
+            if (_canGoEarlier) {
+              setState(() => _timeOffsetMins -= 30);
+            }
           },
         ),
-        const SizedBox(height: 16),
-        _buildChingchiNote(rawSegments),
+        if (depAfterEnd)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(
+              child: Text(
+                'No more services today after 10:00 PM.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppTheme.textLight),
+              ),
+            ),
+          )
+        else if (filtered.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(
+              child: Text(
+                'No routes match your current filters.\nAdjust walking or mode settings.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppTheme.textLight),
+              ),
+            ),
+          )
+        else
+          ...filtered.map((r) => _buildRouteCard(r)),
+        // Later button — disabled after 10 PM
+        _timeshiftBtn(
+          icon: Icons.keyboard_arrow_down,
+          label: 'Later',
+          enabled: !depAfterEnd,
+          onTap: () {
+            if (!depAfterEnd) setState(() => _timeOffsetMins += 30);
+          },
+        ),
+        const SizedBox(height: 80),
       ],
     );
   }
 
-  List<Map<String, dynamic>> _toUiSegments(List<dynamic> raw) {
-    return raw.map((seg) {
-      final s    = seg as Map<String, dynamic>;
-      final type = s['type']    as String;
-      final line = s['line']    as String? ?? '';
-      final dur  = (s['duration_mins'] as num?)?.toDouble() ?? 0.0;
-
-      if (type == 'Walking' || type == 'Transfer') {
-        return {'type': 'Walking', 'duration_mins': dur};
-      }
-      if (type == 'Chingchi') {
-        return {'type': 'Chingchi', 'duration_mins': dur};
-      }
-      return {
-        'type': 'Transit',
-        'line': line,
-        'color': _lineColor(line),
-        'duration_mins': dur,
-      };
-    }).toList();
-  }
-
-  Color _lineColor(String line) {
-    if (line.contains('Orange'))   return Colors.deepOrange;
-    if (line.contains('Metro'))    return const Color(0xFF2E7D32);
-    if (line.contains('Speedo'))   return const Color(0xFF1565C0);
-    if (line.contains('Chingchi')) return Colors.amber[800]!;
-    return AppTheme.primaryColor;
-  }
-
-  Widget _buildChingchiNote(List<dynamic> segments) {
-    final hasChingchi =
-        segments.any((s) => (s as Map<String, dynamic>)['type'] == 'Chingchi');
-    if (!hasChingchi) return const SizedBox.shrink();
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.amber.shade50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.amber.shade200),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.electric_rickshaw, color: Colors.amber[800], size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'This route includes a Chingchi rickshaw for last-mile connectivity.',
-              style: TextStyle(fontSize: 13, color: Colors.amber[900]),
-            ),
-          ),
-        ],
+  Widget _timeshiftBtn({
+    required IconData icon,
+    required String label,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: enabled ? onTap : null,
+      child: Container(
+        color: Colors.grey[100],
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon,
+                size: 18,
+                color: enabled ? AppTheme.textLight : Colors.grey[300]),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    color: enabled ? AppTheme.textLight : Colors.grey[300],
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600)),
+          ],
+        ),
       ),
     );
   }
 
-  // ── Error state ──────────────────────────────────────────────────────────────
+  Widget _buildRouteCard(_RouteOption route) {
+    final dur  = (route.data['duration_mins'] as num).round();
+    final fare = (route.data['total_fare_pkr'] as num).round();
+    final segs = route.data['segments'] as List<dynamic>;
+    final dep  = _effectiveDepTime;
+    final arr  = dep.add(Duration(minutes: dur));
+    final fmt  = (DateTime t) =>
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+    return GestureDetector(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => TimelineScreen(
+            segments:        segs,
+            originName:      widget.origin['name']      as String,
+            destinationName: widget.destination['name'] as String,
+            originLat: (widget.origin['lat']      as num).toDouble(),
+            originLng: (widget.origin['lng']      as num).toDouble(),
+            destLat:   (widget.destination['lat'] as num).toDouble(),
+            destLng:   (widget.destination['lng'] as num).toDouble(),
+            departureTime: dep,
+          ),
+        ),
+      ),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.grey[200]!),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Time row
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('${fmt(dep)} – ${fmt(arr)}',
+                      style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textDark)),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text('$dur min',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13)),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.chevron_right,
+                          color: AppTheme.textLight, size: 22),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _buildTransitStrip(segs),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Rs. $fare',
+                      style: const TextStyle(
+                          fontSize: 13,
+                          color: AppTheme.textLight,
+                          fontWeight: FontWeight.w500)),
+                  if (route.badge.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: _badgeColor(route.badge)
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(route.badge,
+                          style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: _badgeColor(route.badge),
+                              letterSpacing: 0.8)),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTransitStrip(List<dynamic> segs) {
+    final items = <Widget>[];
+    items.add(_stripDot(AppTheme.primaryColor, filled: false));
+
+    for (final seg in segs) {
+      final s    = seg as Map<String, dynamic>;
+      final type = s['type'] as String;
+      final dur  = (s['duration_mins'] as num?)?.toDouble() ?? 0.0;
+      final line = s['line'] as String? ?? '';
+
+      items.add(_stripDots());
+
+      if (type == 'Walking' || type == 'Transfer') {
+        items.add(_stripSegment(
+            icon: Icons.directions_walk,
+            label: '${dur.round()} min',
+            color: Colors.grey[600]!,
+            bgColor: Colors.grey[100]!));
+      } else if (type == 'Chingchi') {
+        items.add(_stripSegment(
+            icon: Icons.electric_rickshaw,
+            label: '${dur.round()} min',
+            color: Colors.amber[800]!,
+            bgColor: Colors.amber[100]!));
+      } else {
+        items.add(_stripBadge(line, dur));
+      }
+      items.add(_stripDots());
+    }
+    items.add(_stripDot(Colors.red, filled: true));
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center, children: items),
+    );
+  }
+
+  Widget _stripDot(Color color, {required bool filled}) => Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: filled ? color : Colors.white,
+            border: Border.all(color: color, width: 2)),
+      );
+
+  Widget _stripDots() => Row(
+        children: List.generate(
+          3,
+          (_) => Container(
+            width: 4,
+            height: 4,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+                shape: BoxShape.circle, color: Colors.grey[300]),
+          ),
+        ),
+      );
+
+  Widget _stripSegment(
+      {required IconData icon,
+      required String label,
+      required Color color,
+      required Color bgColor}) =>
+      Column(children: [
+        Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(color: bgColor, shape: BoxShape.circle),
+          child: Icon(icon, size: 14, color: color),
+        ),
+        const SizedBox(height: 2),
+        Text(label, style: TextStyle(fontSize: 10, color: Colors.grey[600])),
+      ]);
+
+  Widget _stripBadge(String line, double dur) {
+    final color = _lineColor(line);
+    return Column(children: [
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+        decoration: BoxDecoration(
+            color: color, borderRadius: BorderRadius.circular(5)),
+        child: Text(_shortName(line),
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.bold)),
+      ),
+      const SizedBox(height: 2),
+      Text('${dur.round()} min',
+          style: TextStyle(fontSize: 10, color: Colors.grey[600])),
+    ]);
+  }
+
+  // ── Error ──────────────────────────────────────────────────────────────────
 
   Widget _buildError() {
     return Center(
@@ -323,57 +604,246 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen>
             const SizedBox(height: 16),
             Text(
               _isNetworkError ? 'Backend Not Reachable' : 'No Route Found',
-              textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: _isNetworkError ? Colors.red[700] : AppTheme.textDark,
-              ),
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: _isNetworkError ? Colors.red[700] : AppTheme.textDark),
             ),
             const SizedBox(height: 8),
-            Text(
-              _errorMessage ?? 'Something went wrong.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, color: AppTheme.textLight),
-            ),
+            Text(_errorMessage ?? 'Something went wrong.',
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 14, color: AppTheme.textLight)),
             if (_isNetworkError) ...[
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.grey[300]!),
-                ),
-                child: const Text(
-                  'node functions/dev_server.js',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                    color: Colors.black87,
-                  ),
-                ),
+                    color: Colors.grey[100],
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey[300]!)),
+                child: const Text('node functions/dev_server.js',
+                    style: TextStyle(fontFamily: 'monospace', fontSize: 13)),
               ),
             ],
             const SizedBox(height: 24),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryColor,
-              ),
+                  backgroundColor: AppTheme.primaryColor),
               icon: const Icon(Icons.refresh, color: Colors.white),
-              label: const Text('Retry', style: TextStyle(color: Colors.white)),
-              onPressed: () {
-                setState(() {
-                  _isLoading = true;
-                  _errorMessage = null;
-                  _isNetworkError = false;
-                });
-                _fetchRoutes();
-              },
+              label: const Text('Retry',
+                  style: TextStyle(color: Colors.white)),
+              onPressed: _fetchRoutes,
             ),
           ],
         ),
       ),
+    );
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  Color _badgeColor(String badge) {
+    if (badge == 'FASTEST') return AppTheme.accentColor;
+    if (badge == 'CHEAPEST') return Colors.green[700]!;
+    return Colors.indigo;
+  }
+
+  Color _lineColor(String line) {
+    if (line.contains('Orange'))  return Colors.deepOrange;
+    if (line.contains('Metro'))   return const Color(0xFF2E7D32);
+    if (line.contains('Speedo'))  return const Color(0xFF1565C0);
+    return AppTheme.primaryColor;
+  }
+
+  String _shortName(String line) {
+    if (line.contains('Metro'))    return 'Metro';
+    if (line.contains('Orange'))   return 'OL';
+    if (line.startsWith('Speedo ')) return line.substring(7);
+    return line;
+  }
+}
+
+// ── Data ───────────────────────────────────────────────────────────────────────
+
+class _RouteOption {
+  final String badge;
+  final Map<String, dynamic> data;
+  const _RouteOption(this.badge, this.data);
+}
+
+// ── Filter sheet ──────────────────────────────────────────────────────────────
+
+class _FilterSheet extends StatefulWidget {
+  final int maxWalkMins;
+  final bool noWalking;
+  final Set<String> filterModes;
+  final void Function(int walkMins, bool noWalk, Set<String> modes) onApply;
+
+  const _FilterSheet({
+    required this.maxWalkMins,
+    required this.noWalking,
+    required this.filterModes,
+    required this.onApply,
+  });
+
+  @override
+  State<_FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<_FilterSheet> {
+  late int _walkMins;
+  late bool _noWalking;
+  late Set<String> _modes;
+
+  @override
+  void initState() {
+    super.initState();
+    _walkMins  = widget.maxWalkMins;
+    _noWalking = widget.noWalking;
+    _modes     = Set<String>.from(widget.filterModes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Filter Results',
+                  style: TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold)),
+              IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context)),
+            ],
+          ),
+          const Divider(),
+          const SizedBox(height: 8),
+          const Text('Walking',
+              style:
+                  TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          const SizedBox(height: 8),
+          // No walking toggle
+          GestureDetector(
+            onTap: () => setState(() {
+              _noWalking = !_noWalking;
+              if (_noWalking) _walkMins = 999;
+            }),
+            child: Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    color: _noWalking
+                        ? AppTheme.primaryColor
+                        : Colors.white,
+                    border: Border.all(
+                        color: AppTheme.primaryColor, width: 2),
+                  ),
+                  child: _noWalking
+                      ? const Icon(Icons.check,
+                          color: Colors.white, size: 14)
+                      : null,
+                ),
+                const SizedBox(width: 10),
+                const Text('No walking',
+                    style: TextStyle(fontSize: 14)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (!_noWalking)
+            Wrap(
+              spacing: 8,
+              children: [
+                _walkChip('Any', 999),
+                _walkChip('< 5 min', 5),
+                _walkChip('< 10 min', 10),
+                _walkChip('< 20 min', 20),
+              ],
+            ),
+          const SizedBox(height: 20),
+          const Text('Transport Modes',
+              style: TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 14)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              _modeChip('metro',    Icons.directions_bus,        'Metro Bus'),
+              _modeChip('speedo',   Icons.directions_bus_filled,  'Speedo'),
+              _modeChip('orange',   Icons.train,                  'Orange Line'),
+              _modeChip('chingchi', Icons.electric_rickshaw,      'Chingchi'),
+            ],
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () {
+                widget.onApply(_walkMins, _noWalking, _modes);
+                Navigator.pop(context);
+              },
+              child: const Text('Apply Filters',
+                  style: TextStyle(color: Colors.white, fontSize: 16)),
+            ),
+          ),
+          SizedBox(
+              height: MediaQuery.of(context).viewInsets.bottom + 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _walkChip(String label, int mins) {
+    final selected = _walkMins == mins;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: AppTheme.primaryColor,
+      labelStyle: TextStyle(
+          color: selected ? Colors.white : AppTheme.textDark,
+          fontSize: 13),
+      onSelected: (_) => setState(() => _walkMins = mins),
+    );
+  }
+
+  Widget _modeChip(String key, IconData icon, String label) {
+    final selected = _modes.contains(key);
+    return FilterChip(
+      avatar: Icon(icon,
+          size: 16,
+          color: selected ? Colors.white : AppTheme.textDark),
+      label: Text(label),
+      selected: selected,
+      selectedColor: AppTheme.primaryColor,
+      labelStyle: TextStyle(
+          color: selected ? Colors.white : AppTheme.textDark,
+          fontSize: 13),
+      onSelected: (v) => setState(() {
+        if (v) {
+          _modes.add(key);
+        } else if (_modes.length > 1) {
+          _modes.remove(key);
+        }
+      }),
     );
   }
 }

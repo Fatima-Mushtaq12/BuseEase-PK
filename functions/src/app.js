@@ -52,7 +52,7 @@ const fetchJson = (url) => new Promise((resolve, reject) => {
 //   Route: { duration_mins, total_fare_pkr, total_distance_km, segments[] }
 app.post('/calculate-route', (req, res) => {
     try {
-        const { startLocation, endLocation, chingchiEnabled = true } = req.body;
+        const { startLocation, endLocation, chingchiEnabled = true, enabledModes: rawModes, noWalking = false } = req.body;
 
         if (
             !startLocation || !endLocation ||
@@ -64,8 +64,15 @@ app.post('/calculate-route', (req, res) => {
             });
         }
 
+        // Convert Flutter mode keys to backend mode names
+        const modeMap = { metro: 'Metro', speedo: 'Speedo', orange: 'Orange Line', chingchi: 'Chingchi' };
+        const backendModes = Array.isArray(rawModes)
+            ? rawModes.map(m => modeMap[m]).filter(Boolean)
+            : null;
+
         const results = findAllRoutes(
-            transitGraph, startLocation, endLocation, Boolean(chingchiEnabled)
+            transitGraph, startLocation, endLocation, Boolean(chingchiEnabled),
+            backendModes, Boolean(noWalking)
         );
         return res.status(200).json(results);
 
