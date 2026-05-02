@@ -270,14 +270,30 @@ const processFinalRoute = (path, startLoc, startStationInfo, endLoc, endStationI
         }
     }
 
-    const totalFare = calculateFare(segments);
-    const totalDistance = segments.reduce((sum, s) => sum + (s.distance_km || 0), 0);
+    // ── 4. Merge consecutive Chingchi hops into one ride ────────────────────
+    // When noWalking replaces every inter-stop walk with Chingchi we end up
+    // with many tiny segments.  Collapse them so the user sees one ride.
+    const merged = [];
+    for (const seg of segments) {
+        const prev = merged[merged.length - 1];
+        if (seg.type === 'Chingchi' && prev && prev.type === 'Chingchi') {
+            prev.to           = seg.to;
+            prev.distance_km += seg.distance_km;
+            prev.duration_mins += seg.duration_mins;
+        } else {
+            merged.push({ ...seg }); // shallow copy so we don't mutate originals
+        }
+    }
+
+    const totalFare = calculateFare(merged);
+    const totalDistance = merged.reduce((sum, s) => sum + (s.distance_km || 0), 0);
+    const totalDuration = merged.reduce((sum, s) => sum + (s.duration_mins || 0), 0);
 
     return {
-        duration_mins: Math.round(durationMins),
+        duration_mins: Math.round(totalDuration),
         total_fare_pkr: totalFare,
         total_distance_km: Math.round(totalDistance * 10) / 10,
-        segments,
+        segments: merged,
     };
 };
 
