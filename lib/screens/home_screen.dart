@@ -254,15 +254,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   tooltip: 'Use current location',
                   onPressed: _useCurrentLocation,
                 ),
-                const SizedBox(width: 4),
-                IconButton(
-                  icon: const Icon(Icons.settings_outlined,
-                      color: AppTheme.textLight, size: 20),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: () =>
-                      _scaffoldKey.currentState?.openDrawer(),
-                ),
                 const SizedBox(width: 8),
               ],
             ),
@@ -448,8 +439,6 @@ class _HomeScreenState extends State<HomeScreen> {
             _timeRadio('now', 'Leave Now'),
             const SizedBox(width: 8),
             _timeRadio('after', 'Leave After'),
-            const SizedBox(width: 8),
-            _timeRadio('by', 'Arrive By'),
           ],
         ),
         if (_timeMode != 'now') ...[
