@@ -24,8 +24,10 @@ class RoutingService {
     double endLng, {
     Set<String> enabledModes = const {'metro', 'speedo', 'orange', 'chingchi'},
     bool noWalking = false,
+    DateTime? departureTime,
   }) async {
     try {
+      final dep = (departureTime ?? DateTime.now()).toUtc().toIso8601String();
       final response = await http
           .post(
             Uri.parse(_baseUrl),
@@ -36,6 +38,7 @@ class RoutingService {
               'chingchiEnabled': enabledModes.contains('chingchi'),
               'enabledModes': enabledModes.toList(),
               'noWalking': noWalking,
+              'departureTime': dep,
             }),
           )
           .timeout(const Duration(seconds: 15));

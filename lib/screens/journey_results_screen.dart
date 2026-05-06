@@ -41,6 +41,9 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
   // Favourite state
   bool _isFav = false;
 
+  // Closed-modes notice from backend (e.g. ["Metro","Orange Line"])
+  List<String> _closedModes = [];
+
   // Filter state
   int _maxWalkMins = 999;
   bool _noWalking = false;
@@ -120,6 +123,7 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
       (widget.destination['lng'] as num).toDouble(),
       enabledModes: _filterModes,
       noWalking: effectiveNoWalking,
+      departureTime: _effectiveDepTime,
     );
 
     if (!mounted) return;
@@ -141,8 +145,14 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
         final sig = _routeSignature(r.data);
         if (seen.add(sig)) unique.add(r);
       }
+      // Extract closed-modes notice
+      final closed = (data['_closedModes'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [];
       setState(() {
         _allRoutes = unique;
+        _closedModes = closed;
         _isLoading = false;
       });
     } else {
@@ -348,42 +358,52 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
 
   Widget _buildRouteList() {
     final filtered = _filteredRoutes;
-    final dep = _effectiveDepTime;
-    // End of service: 22:00 same day
-    final endOfService = DateTime(dep.year, dep.month, dep.day, 22, 0);
-    final depAfterEnd  = dep.isAfter(endOfService);
 
     return ListView(
       padding: EdgeInsets.zero,
       children: [
-        // Earlier button — disabled when at/before base time for 'after' mode
+        // Earlier button
         _timeshiftBtn(
           icon: Icons.keyboard_arrow_up,
           label: 'Earlier',
           enabled: _canGoEarlier,
           onTap: () {
-            if (_canGoEarlier) {
-              setState(() => _timeOffsetMins -= 30);
-            }
+            if (_canGoEarlier) setState(() => _timeOffsetMins -= 30);
           },
         ),
-        if (depAfterEnd)
-          const Padding(
-            padding: EdgeInsets.all(32),
-            child: Center(
-              child: Text(
-                'No more services today after 10:00 PM.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppTheme.textLight),
-              ),
+
+        // Closed-modes notice
+        if (_closedModes.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.orange[50],
+              border: Border.all(color: Colors.orange[300]!),
+              borderRadius: BorderRadius.circular(8),
             ),
-          )
-        else if (filtered.isEmpty)
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.access_time, size: 16, color: Colors.orange[700]),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${_closedModes.join(' & ')} ${_closedModes.length == 1 ? 'is' : 'are'} '
+                    'not running at this time (services operate 6:00 AM – 10:00 PM / 11:00 PM).',
+                    style: TextStyle(fontSize: 12, color: Colors.orange[800]),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        if (filtered.isEmpty)
           const Padding(
             padding: EdgeInsets.all(32),
             child: Center(
               child: Text(
-                'No routes match your current filters.\nAdjust walking or mode settings.',
+                'No routes available at this time.\nAll selected transit services are closed.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppTheme.textLight),
               ),
@@ -391,14 +411,13 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
           )
         else
           ...filtered.map((r) => _buildRouteCard(r)),
-        // Later button — disabled after 10 PM
+
+        // Later button
         _timeshiftBtn(
           icon: Icons.keyboard_arrow_down,
           label: 'Later',
-          enabled: !depAfterEnd,
-          onTap: () {
-            if (!depAfterEnd) setState(() => _timeOffsetMins += 30);
-          },
+          enabled: true,
+          onTap: () => setState(() => _timeOffsetMins += 30),
         ),
         const SizedBox(height: 80),
       ],

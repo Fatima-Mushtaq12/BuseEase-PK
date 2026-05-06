@@ -39,55 +39,56 @@
   -->
   <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBml0brB7Fbl6t_YAkigbdDdvs1KgJZGRU&libraries=places,marker&loading=async"></script>
   <script>
-    // Called from Dart (dart:js_interop) — callbackFn is a real JS function.
-    window.buseasePlacesAutocomplete = function (input, callbackFn) {
+    // Called from Dart — uses new Places API (AutocompleteSuggestion + Place)
+    // to avoid deprecated AutocompleteService / PlacesService console warnings.
+    window.buseasePlacesAutocomplete = async function (input, callbackFn) {
       if (!window.google || !window.google.maps || !window.google.maps.places) {
         callbackFn([]);
         return;
       }
-      var svc = new google.maps.places.AutocompleteService();
-      svc.getPlacePredictions(
-        {
-          input: input,
-          location: new google.maps.LatLng(31.5204, 74.3587),
-          radius: 50000,
-          componentRestrictions: { country: 'pk' },
-          language: 'en',
-        },
-        function (predictions, status) {
-          if (status !== 'OK' || !predictions) { callbackFn([]); return; }
-          var results = predictions.map(function (p) {
-            return {
-              description: p.description,
-              placeId: p.place_id,
-              main_text: p.structured_formatting ? p.structured_formatting.main_text : p.description,
-              secondary_text: p.structured_formatting ? (p.structured_formatting.secondary_text || '') : '',
-            };
+      try {
+        var { suggestions } = await google.maps.places.AutocompleteSuggestion
+          .fetchAutocompleteSuggestions({
+            input: input,
+            locationBias: {
+              center: { lat: 31.5204, lng: 74.3587 },
+              radius: 50000,
+            },
+            includedRegionCodes: ['pk'],
+            language: 'en',
           });
-          callbackFn(results);
-        }
-      );
+        var results = (suggestions || []).map(function (s) {
+          var p = s.placePrediction;
+          return {
+            description:    p.text        ? p.text.toString()        : '',
+            placeId:        p.placeId,
+            main_text:      p.mainText    ? p.mainText.toString()    : (p.text ? p.text.toString() : ''),
+            secondary_text: p.secondaryText ? p.secondaryText.toString() : '',
+          };
+        });
+        callbackFn(results);
+      } catch (e) {
+        callbackFn([]);
+      }
     };
 
     // Called from Dart to resolve a placeId to {name, lat, lng}.
-    window.buseasePlaceDetails = function (placeId, callbackFn) {
+    window.buseasePlaceDetails = async function (placeId, callbackFn) {
       if (!window.google || !window.google.maps || !window.google.maps.places) {
         callbackFn(null);
         return;
       }
-      var dummy = document.createElement('div');
-      var svc = new google.maps.places.PlacesService(dummy);
-      svc.getDetails(
-        { placeId: placeId, fields: ['name', 'geometry'] },
-        function (place, status) {
-          if (status !== 'OK' || !place) { callbackFn(null); return; }
-          callbackFn({
-            name: place.name,
-            lat: place.geometry.location.lat(),
-            lng: place.geometry.location.lng(),
-          });
-        }
-      );
+      try {
+        var place = new google.maps.places.Place({ id: placeId });
+        await place.fetchFields({ fields: ['displayName', 'location'] });
+        callbackFn({
+          name: place.displayName,
+          lat:  place.location.lat(),
+          lng:  place.location.lng(),
+        });
+      } catch (e) {
+        callbackFn(null);
+      }
     };
   </script>
   <style id="splash-screen-style">

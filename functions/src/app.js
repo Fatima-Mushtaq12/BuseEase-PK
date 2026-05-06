@@ -46,13 +46,39 @@ const fetchJson = (url) => new Promise((resolve, reject) => {
     }).on('error', reject);
 });
 
+// ── Operating hours (Pakistan Standard Time, UTC+5) ──────────────────────────
+// Returns true when the given transit mode is running at the given Date.
+const OPERATING_HOURS = {
+    'Metro':       { open: 6, close: 22 },  // 6:00 AM – 10:00 PM
+    'Orange Line': { open: 6, close: 22 },  // 6:00 AM – 10:00 PM
+    'Speedo':      { open: 6, close: 23 },  // 6:00 AM – 11:00 PM
+};
+
+const isModeOpen = (modeName, date) => {
+    const hours = OPERATING_HOURS[modeName];
+    if (!hours) return true; // Chingchi / unknown — always available
+    // Convert UTC time to PKT (UTC+5)
+    const pktHour = (date.getUTCHours() + 5) % 24;
+    const pktMin  = date.getUTCMinutes();
+    const minuteOfDay = pktHour * 60 + pktMin;
+    return minuteOfDay >= hours.open * 60 && minuteOfDay < hours.close * 60;
+};
+
 // ── POST /calculate-route ─────────────────────────────────────────────────────
-// Body:    { startLocation: {lat, lng}, endLocation: {lat, lng}, chingchiEnabled?: bool }
-// Returns: { fastest: Route, shortest: Route, cheapest: Route }
-//   Route: { duration_mins, total_fare_pkr, total_distance_km, segments[] }
+// Body:    { startLocation: {lat, lng}, endLocation: {lat, lng},
+//           chingchiEnabled?: bool, enabledModes?: string[],
+//           noWalking?: bool, departureTime?: ISO-8601 string }
+// Returns: { fastest: Route, shortest: Route, cheapest: Route, ... }
+//          OR { error, closedModes: string[] } when all transit is closed.
 app.post('/calculate-route', (req, res) => {
     try {
-        const { startLocation, endLocation, chingchiEnabled = true, enabledModes: rawModes, noWalking = false } = req.body;
+        const {
+            startLocation, endLocation,
+            chingchiEnabled = true,
+            enabledModes: rawModes,
+            noWalking = false,
+            departureTime,
+        } = req.body;
 
         if (
             !startLocation || !endLocation ||
@@ -66,14 +92,39 @@ app.post('/calculate-route', (req, res) => {
 
         // Convert Flutter mode keys to backend mode names
         const modeMap = { metro: 'Metro', speedo: 'Speedo', orange: 'Orange Line', chingchi: 'Chingchi' };
-        const backendModes = Array.isArray(rawModes)
+        let backendModes = Array.isArray(rawModes)
             ? rawModes.map(m => modeMap[m]).filter(Boolean)
             : null;
+
+        // ── Operating hours filter ────────────────────────────────────────────
+        const depDate = departureTime ? new Date(departureTime) : new Date();
+        const closedModes = [];
+
+        if (backendModes) {
+            const openModes = backendModes.filter(m => {
+                if (isModeOpen(m, depDate)) return true;
+                if (m !== 'Chingchi') closedModes.push(m);
+                return false;
+            });
+            backendModes = openModes;
+        } else {
+            // All modes requested — filter out closed transit modes
+            const allTransit = ['Metro', 'Orange Line', 'Speedo'];
+            allTransit.forEach(m => {
+                if (!isModeOpen(m, depDate)) closedModes.push(m);
+            });
+        }
 
         const results = findAllRoutes(
             transitGraph, startLocation, endLocation, Boolean(chingchiEnabled),
             backendModes, Boolean(noWalking)
         );
+
+        // Attach closed-modes info so Flutter can show a notice
+        if (closedModes.length > 0) {
+            results._closedModes = closedModes;
+        }
+
         return res.status(200).json(results);
 
     } catch (error) {
