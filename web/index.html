@@ -37,19 +37,7 @@
     Required by google_maps_flutter_web.
     Enable "Maps JavaScript API" for this key in Google Cloud Console.
   -->
-  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBml0brB7Fbl6t_YAkigbdDdvs1KgJZGRU&libraries=places&loading=async"></script>
-  <script>
-    // Suppress the google.maps.Marker deprecation warning logged by google_maps_flutter_web.
-    // The old Marker API still works fine; this is a package-level issue, not our code.
-    (function () {
-      var _warn = console.warn;
-      console.warn = function () {
-        var msg = arguments[0];
-        if (typeof msg === 'string' && msg.indexOf('google.maps.Marker is deprecated') !== -1) return;
-        _warn.apply(console, arguments);
-      };
-    })();
-  </script>
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBml0brB7Fbl6t_YAkigbdDdvs1KgJZGRU&libraries=places,marker&loading=async"></script>
   <script>
     // Called from Dart (dart:js_interop) — callbackFn is a real JS function.
     window.buseasePlacesAutocomplete = function (input, callbackFn) {

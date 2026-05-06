@@ -181,6 +181,7 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
         children: [
           // ── Map ────────────────────────────────────────────────────────────
           GoogleMap(
+            cloudMapId: '469ec1dc0a3a376b9696bcde',
             initialCameraPosition: _initial,
             markers: _markers,
             polylines: _polylines,

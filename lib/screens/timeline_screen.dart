@@ -370,6 +370,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
     }
 
     return GoogleMap(
+      cloudMapId: '469ec1dc0a3a376b9696bcde',
       initialCameraPosition: CameraPosition(target: center, zoom: 12),
       onMapCreated: (c) => _mapController.complete(c),
       markers: {
