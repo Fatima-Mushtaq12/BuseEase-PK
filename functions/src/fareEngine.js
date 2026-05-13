@@ -1,3 +1,12 @@
+// ── Chingchi (rickshaw) distance-based fare ───────────────────────────────────
+// Rs. 20 per km, minimum Rs. 20, rounded to nearest Rs. 5
+// e.g. 1 km → Rs. 20 | 2 km → Rs. 40 | 2.3 km → Rs. 45 | 3 km → Rs. 60
+const getChingchiFare = (distKm) => {
+    const raw     = distKm * 20;
+    const rounded = Math.round(raw / 5) * 5; // snap to nearest Rs. 5
+    return Math.max(20, rounded);
+};
+
 // ── Orange Line distance-based fare ──────────────────────────────────────────
 // 00–04 km → Rs. 25 | >04–08 km → Rs. 30 | >08–12 km → Rs. 35
 // >12–16 km → Rs. 40 | >16–30 km → Rs. 45
@@ -38,11 +47,12 @@ const calculateFare = (segments) => {
                 }
             }
         } else if (segment.type === 'Chingchi') {
-            totalFare += 50; // Flat Rs. 50 for Chingchi
+            // Distance-based: Rs. 40 per 6 km, minimum Rs. 20
+            totalFare += getChingchiFare(segment.distance_km || 0);
         }
     }
 
     return totalFare;
 };
 
-module.exports = { calculateFare, getOrangeFare };
+module.exports = { calculateFare, getOrangeFare, getChingchiFare };
