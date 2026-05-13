@@ -158,14 +158,31 @@
       document.getElementById("splash-branding")?.remove();
       document.body.style.background = "transparent";
     }
-    // Safety net: if Flutter/Dart hasn't removed the splash within 12 seconds,
-    // force-remove it so the app never hangs on the splash screen.
+
+    // ── Safety net ────────────────────────────────────────────────────────────
+    // If Flutter/Dart hasn't removed the splash within 12 seconds (e.g. due to
+    // a network error or a stale cached build), force-remove it so the app
+    // is never permanently stuck on the splash screen.
     setTimeout(function () {
       if (document.getElementById("splash")) {
-        console.warn("[busease] Splash safety-net triggered — removing stale splash.");
+        console.warn("[busease] Splash safety-net triggered — forcing splash removal.");
         removeSplashFromWeb();
       }
     }, 12000);
+
+    // ── Service-worker auto-update ────────────────────────────────────────────
+    // When a new version of the app is deployed the browser downloads a new
+    // service worker. Once it activates (takes control) we reload the page so
+    // users ALWAYS see the latest build — never a stale cached version.
+    if ('serviceWorker' in navigator) {
+      var _reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!_reloading) {
+          _reloading = true;
+          window.location.reload();
+        }
+      });
+    }
   </script>
   <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 </head>
