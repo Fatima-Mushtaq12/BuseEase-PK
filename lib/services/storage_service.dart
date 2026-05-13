@@ -4,48 +4,70 @@ import 'package:uuid/uuid.dart';
 
 /// Persistent cloud storage backed by Firestore — no authentication required.
 ///
-/// On first launch a random UUID is generated and stored locally as the
-/// device key. All user data lives in Firestore under:
-///
-///   devices/{deviceId}
-///     favourites:      List<Map>   — saved journey cards
-///     recentSearches:  List<Map>   — last 5 searched locations
-///
-/// The same data is accessible as long as the app is not uninstalled (the UUID
-/// survives force-stops, updates, and reboots). If the app is reinstalled a
-/// new UUID is generated, which is the same behaviour as TFI Live.
+/// All reads use an in-memory cache so the UI responds instantly.
+/// Firestore writes happen in the background — the user never waits.
 class StorageService {
   static const String _deviceIdKey = 'device_id';
   static const String _devicesCol  = 'devices';
 
   static FirebaseFirestore get _db => FirebaseFirestore.instance;
 
+  // ── In-memory cache ────────────────────────────────────────────────────────
+  static String?                       _cachedDeviceId;
+  static List<Map<String, dynamic>>?   _cachedFavourites;
+  static List<Map<String, dynamic>>?   _cachedRecent;
+
   // ── Device ID ──────────────────────────────────────────────────────────────
 
-  /// Returns this device's UUID, generating and persisting one on first call.
   static Future<String> getDeviceId() async {
+    if (_cachedDeviceId != null) return _cachedDeviceId!;
     final prefs = await SharedPreferences.getInstance();
     String? id = prefs.getString(_deviceIdKey);
     if (id == null || id.isEmpty) {
       id = const Uuid().v4();
       await prefs.setString(_deviceIdKey, id);
     }
+    _cachedDeviceId = id;
     return id;
   }
 
   static DocumentReference _doc(String deviceId) =>
       _db.collection(_devicesCol).doc(deviceId);
 
+  // ── Internal: write to Firestore in background (fire-and-forget) ───────────
+
+  static void _syncFavourites(
+      String deviceId, List<Map<String, dynamic>> favs) {
+    _doc(deviceId)
+        .set({'favourites': favs}, SetOptions(merge: true))
+        .catchError((_) {}); // silent — cache is source of truth
+  }
+
+  static void _syncRecent(
+      String deviceId, List<Map<String, dynamic>> recent) {
+    _doc(deviceId)
+        .set({'recentSearches': recent}, SetOptions(merge: true))
+        .catchError((_) {});
+  }
+
   // ── Recent Searches ────────────────────────────────────────────────────────
 
   static Future<List<Map<String, dynamic>>> getRecentSearches() async {
+    // Return cache instantly if available
+    if (_cachedRecent != null) return List.from(_cachedRecent!);
     try {
       final snap = await _doc(await getDeviceId()).get();
-      if (!snap.exists) return [];
+      if (!snap.exists) {
+        _cachedRecent = [];
+        return [];
+      }
       final data = snap.data() as Map<String, dynamic>?;
       final list = data?['recentSearches'] as List<dynamic>? ?? [];
-      return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      _cachedRecent =
+          list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      return List.from(_cachedRecent!);
     } catch (_) {
+      _cachedRecent = [];
       return [];
     }
   }
@@ -53,7 +75,7 @@ class StorageService {
   static Future<void> saveRecentSearch(Map<String, dynamic> location) async {
     try {
       final id      = await getDeviceId();
-      final current = await getRecentSearches();
+      final current = await getRecentSearches(); // hits cache
 
       current.removeWhere((item) => item['name'] == location['name']);
       current.insert(0, {
@@ -62,30 +84,37 @@ class StorageService {
         'lng':  location['lng'],
       });
 
-      final trimmed = current.length > 5 ? current.sublist(0, 5) : current;
+      _cachedRecent = current.length > 5 ? current.sublist(0, 5) : current;
 
-      await _doc(id).set(
-        {'recentSearches': trimmed},
-        SetOptions(merge: true),
-      );
+      // Write to Firestore silently in background
+      _syncRecent(id, _cachedRecent!);
     } catch (_) {}
   }
 
   // ── Favourite Journeys ─────────────────────────────────────────────────────
 
   static Future<List<Map<String, dynamic>>> getFavorites() async {
+    // Return cache instantly if available
+    if (_cachedFavourites != null) return List.from(_cachedFavourites!);
     try {
       final snap = await _doc(await getDeviceId()).get();
-      if (!snap.exists) return [];
+      if (!snap.exists) {
+        _cachedFavourites = [];
+        return [];
+      }
       final data = snap.data() as Map<String, dynamic>?;
       final list = data?['favourites'] as List<dynamic>? ?? [];
-      return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      _cachedFavourites =
+          list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      return List.from(_cachedFavourites!);
     } catch (_) {
+      _cachedFavourites = [];
       return [];
     }
   }
 
   /// Toggle a favourite journey. Returns true when added, false when removed.
+  /// Updates cache instantly — Firestore sync happens in the background.
   static Future<bool> toggleFavoriteJourney({
     required Map<String, dynamic> origin,
     required Map<String, dynamic> destination,
@@ -94,13 +123,14 @@ class StorageService {
   }) async {
     try {
       final id        = await getDeviceId();
-      final favs      = await getFavorites();
+      final favs      = await getFavorites(); // instant from cache
       final journeyId = '${origin['name']}__${destination['name']}';
       final idx       = favs.indexWhere((f) => f['id'] == journeyId);
 
       if (idx >= 0) {
         favs.removeAt(idx);
-        await _doc(id).set({'favourites': favs}, SetOptions(merge: true));
+        _cachedFavourites = favs;
+        _syncFavourites(id, favs); // background
         return false; // removed
       } else {
         favs.insert(0, {
@@ -115,7 +145,8 @@ class StorageService {
           'fareRs':       fareRs,
           'addedAt':      DateTime.now().toIso8601String(),
         });
-        await _doc(id).set({'favourites': favs}, SetOptions(merge: true));
+        _cachedFavourites = favs;
+        _syncFavourites(id, favs); // background
         return true; // added
       }
     } catch (_) {
@@ -125,7 +156,7 @@ class StorageService {
 
   static Future<bool> isJourneyFavorite(
       String originName, String destName) async {
-    final favs = await getFavorites();
+    final favs = await getFavorites(); // instant from cache
     return favs.any((f) => f['id'] == '${originName}__${destName}');
   }
 
@@ -134,15 +165,15 @@ class StorageService {
   static Future<bool> toggleFavorite(
       Map<String, dynamic> routeData, String uniqueId) async {
     return toggleFavoriteJourney(
-      origin:      {'name': uniqueId, 'lat': 0, 'lng': 0},
-      destination: {'name': routeData['destination'] ?? '', 'lat': 0, 'lng': 0},
+      origin:       {'name': uniqueId, 'lat': 0, 'lng': 0},
+      destination:  {'name': routeData['destination'] ?? '', 'lat': 0, 'lng': 0},
       durationMins: 0,
       fareRs:       0,
     );
   }
 
   static Future<bool> isFavorite(String uniqueId) async {
-    final favs = await getFavorites();
+    final favs = await getFavorites(); // instant from cache
     return favs.any((f) => f['id'] == uniqueId);
   }
 }
