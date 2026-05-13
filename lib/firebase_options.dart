@@ -4,16 +4,6 @@ import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 
-/// Default [FirebaseOptions] for use with your Firebase apps.
-///
-/// Example:
-/// ```dart
-/// import 'firebase_options.dart';
-/// // ...
-/// await Firebase.initializeApp(
-///   options: DefaultFirebaseOptions.currentPlatform,
-/// );
-/// ```
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
@@ -26,16 +16,6 @@ class DefaultFirebaseOptions {
         return ios;
       case TargetPlatform.macOS:
         return macos;
-      case TargetPlatform.windows:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for windows - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
-      case TargetPlatform.linux:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for linux - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
       default:
         throw UnsupportedError(
           'DefaultFirebaseOptions are not supported for this platform.',
@@ -44,37 +24,37 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'REPLACE_ME',
-    appId: 'REPLACE_ME',
-    messagingSenderId: 'REPLACE_ME',
-    projectId: 'busease-pk',
-    authDomain: 'busease-pk.firebaseapp.com',
-    storageBucket: 'busease-pk.appspot.com',
+    apiKey:            'AIzaSyAWUiPfDzirbV2ZnJ24cv358Wr-7-DknqA',
+    appId:             '1:792491527998:web:d7448b58c215a4cc9d666f',
+    messagingSenderId: '792491527998',
+    projectId:         'buseasepk',
+    authDomain:        'buseasepk.firebaseapp.com',
+    storageBucket:     'buseasepk.appspot.com',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'REPLACE_ME',
-    appId: 'REPLACE_ME',
-    messagingSenderId: 'REPLACE_ME',
-    projectId: 'busease-pk',
-    storageBucket: 'busease-pk.appspot.com',
+    apiKey:            'AIzaSyAWUiPfDzirbV2ZnJ24cv358Wr-7-DknqA',
+    appId:             '1:792491527998:android:45a0d1a8bd4c479d9d666f',
+    messagingSenderId: '792491527998',
+    projectId:         'buseasepk',
+    storageBucket:     'buseasepk.appspot.com',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'REPLACE_ME',
-    appId: 'REPLACE_ME',
-    messagingSenderId: 'REPLACE_ME',
-    projectId: 'busease-pk',
-    storageBucket: 'busease-pk.appspot.com',
-    iosBundleId: 'com.example.buseasePk',
+    apiKey:            'AIzaSyAWUiPfDzirbV2ZnJ24cv358Wr-7-DknqA',
+    appId:             '1:792491527998:ios:7e2cc6651d01e0eb9d666f',
+    messagingSenderId: '792491527998',
+    projectId:         'buseasepk',
+    storageBucket:     'buseasepk.appspot.com',
+    iosBundleId:       'com.example.buseasePk',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(
-    apiKey: 'REPLACE_ME',
-    appId: 'REPLACE_ME',
-    messagingSenderId: 'REPLACE_ME',
-    projectId: 'busease-pk',
-    storageBucket: 'busease-pk.appspot.com',
-    iosBundleId: 'com.example.buseasePk',
+    apiKey:            'AIzaSyAWUiPfDzirbV2ZnJ24cv358Wr-7-DknqA',
+    appId:             '1:792491527998:ios:7e2cc6651d01e0eb9d666f',
+    messagingSenderId: '792491527998',
+    projectId:         'buseasepk',
+    storageBucket:     'buseasepk.appspot.com',
+    iosBundleId:       'com.example.buseasePk',
   );
 }
