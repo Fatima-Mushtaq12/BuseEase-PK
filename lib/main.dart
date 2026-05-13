@@ -21,17 +21,15 @@ void main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    await TransitDataService.loadAllData();
   } catch (e) {
     // ignore: avoid_print
-    print('[main] Firebase init error: $e');
+    print('[main] Startup error: $e');
+  } finally {
+    // ALWAYS remove the splash and start the app, even if init failed
+    FlutterNativeSplash.remove();
+    runApp(const BusEasePKApp());
   }
-
-  await TransitDataService.loadAllData();
-
-  // Remove native splash — Flutter UI takes over
-  FlutterNativeSplash.remove();
-
-  runApp(const BusEasePKApp());
 }
 
 class BusEasePKApp extends StatelessWidget {
