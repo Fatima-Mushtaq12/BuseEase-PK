@@ -158,6 +158,14 @@
       document.getElementById("splash-branding")?.remove();
       document.body.style.background = "transparent";
     }
+    // Safety net: if Flutter/Dart hasn't removed the splash within 12 seconds,
+    // force-remove it so the app never hangs on the splash screen.
+    setTimeout(function () {
+      if (document.getElementById("splash")) {
+        console.warn("[busease] Splash safety-net triggered — removing stale splash.");
+        removeSplashFromWeb();
+      }
+    }, 12000);
   </script>
   <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 </head>
