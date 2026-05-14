@@ -170,17 +170,23 @@
       }
     }, 12000);
 
-    // ── Service-worker auto-update ────────────────────────────────────────────
-    // When a new version of the app is deployed the browser downloads a new
-    // service worker. Once it activates (takes control) we reload the page so
-    // users ALWAYS see the latest build — never a stale cached version.
+    // ── Service-worker: unregister all stale workers then reload ─────────────
+    // Every time the page loads we check for outdated service workers and
+    // remove them immediately so the browser ALWAYS fetches fresh files.
     if ('serviceWorker' in navigator) {
-      var _reloading = false;
-      navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (!_reloading) {
-          _reloading = true;
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        var removed = 0;
+        regs.forEach(function (reg) { reg.unregister(); removed++; });
+        // If we removed a stale worker, reload once to fetch the clean build
+        if (removed > 0 && !sessionStorage.getItem('_sw_cleared')) {
+          sessionStorage.setItem('_sw_cleared', '1');
           window.location.reload();
         }
+      });
+      // Also auto-reload when a new service worker takes control
+      var _reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!_reloading) { _reloading = true; window.location.reload(); }
       });
     }
   </script>
