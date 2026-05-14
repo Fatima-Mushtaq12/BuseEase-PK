@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'home_screen.dart';
+import 'auth_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -73,12 +75,14 @@ class _SplashScreenState extends State<SplashScreen>
       });
     });
 
-    // Navigate to HomeScreen after 3.2 s
+    // Navigate based on auth state after 3.2 s
     Future.delayed(const Duration(milliseconds: 3200), () {
       if (!mounted) return;
+      final isLoggedIn = FirebaseAuth.instance.currentUser != null;
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
-          pageBuilder:        (_, __, ___) => const HomeScreen(),
+          pageBuilder:        (_, __, ___) =>
+              isLoggedIn ? const HomeScreen() : const AuthScreen(),
           transitionsBuilder: (_, anim, __, child) =>
               FadeTransition(opacity: anim, child: child),
           transitionDuration: const Duration(milliseconds: 600),
