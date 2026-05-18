@@ -1,5 +1,5 @@
 name: busease_pk
-description: "A new Flutter project."
+description: "BusEasePK - Lahore transit planner for Metro Bus, Speedo, Orange Line and Chingchi routes."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
