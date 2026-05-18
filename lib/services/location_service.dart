@@ -8,8 +8,9 @@ import 'location_service_js_stub.dart'
     if (dart.library.html) 'location_service_js_web.dart';
 
 class LocationService {
-  // Google Maps API key (same one used in AndroidManifest)
-  static const _apiKey = 'AIzaSyAWUiPfDzirbV2ZnJ24cv358Wr-7-DknqA';
+  // Injected at build time via --dart-define=MAPS_API_KEY=...
+  // Never hardcoded in source — key lives only in android/local.properties
+  static const _apiKey = String.fromEnvironment('MAPS_API_KEY');
 
   // Lahore centre — biases results toward Lahore
   static const _lahoreLat = 31.5204;

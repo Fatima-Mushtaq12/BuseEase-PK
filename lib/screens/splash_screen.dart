@@ -36,8 +36,11 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-    // Remove the native splash now that Flutter has rendered its first frame
-    FlutterNativeSplash.remove();
+    // Remove native splash only after the first frame is fully painted —
+    // addPostFrameCallback guarantees no gap between native splash and Flutter UI
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      FlutterNativeSplash.remove();
+    });
 
     // Bus: slides in from left over 900 ms
     _busCtrl = AnimationController(

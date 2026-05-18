@@ -6,6 +6,12 @@ val keyPropsFile = rootProject.file("key.properties")
 val keyProps = Properties()
 if (keyPropsFile.exists()) keyProps.load(FileInputStream(keyPropsFile))
 
+// Load Maps API key from local.properties (gitignored — never in source control)
+val localPropsFile = rootProject.file("local.properties")
+val localProps = Properties()
+if (localPropsFile.exists()) localProps.load(FileInputStream(localPropsFile))
+val mapsApiKey = localProps["MAPS_API_KEY"] as String? ?: ""
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -32,14 +38,13 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.buseasepk.app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Inject Maps API key into AndroidManifest at build time
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     signingConfigs {
