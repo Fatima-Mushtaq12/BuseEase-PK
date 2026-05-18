@@ -1,7 +1,4 @@
-<!DOCTYPE html>
-<html>
-
-<head>
+<!DOCTYPE html><html><head>
   <!--
     If you are serving your web app in a path other than the root, change the
     href value below to reflect the base path you are serving from.
@@ -37,7 +34,7 @@
     Required by google_maps_flutter_web.
     Enable "Maps JavaScript API" for this key in Google Cloud Console.
   -->
-  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBml0brB7Fbl6t_YAkigbdDdvs1KgJZGRU&libraries=places,marker&loading=async"></script>
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBml0brB7Fbl6t_YAkigbdDdvs1KgJZGRU&amp;libraries=places,marker&amp;loading=async"></script>
   <script>
     // Called from Dart — uses new Places API (AutocompleteSuggestion + Place)
     // to avoid deprecated AutocompleteService / PlacesService console warnings.
@@ -91,6 +88,9 @@
       }
     };
   </script>
+  
+  
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
   <style id="splash-screen-style">
     html {
       height: 100%
@@ -100,7 +100,7 @@
       margin: 0;
       min-height: 100%;
       background-color: #003B36;
-      background-size: 100% 100%;
+          background-size: 100% 100%;
     }
 
     .center {
@@ -113,22 +113,19 @@
     }
 
     .contain {
-      display: block;
-      width: 100%;
-      height: 100%;
+      display:block;
+      width:100%; height:100%;
       object-fit: contain;
     }
 
     .stretch {
-      display: block;
-      width: 100%;
-      height: 100%;
+      display:block;
+      width:100%; height:100%;
     }
 
     .cover {
-      display: block;
-      width: 100%;
-      height: 100%;
+      display:block;
+      width:100%; height:100%;
       object-fit: cover;
     }
 
@@ -158,55 +155,20 @@
       document.getElementById("splash-branding")?.remove();
       document.body.style.background = "transparent";
     }
-
-    // ── Safety net ────────────────────────────────────────────────────────────
-    // If Flutter/Dart hasn't removed the splash within 12 seconds (e.g. due to
-    // a network error or a stale cached build), force-remove it so the app
-    // is never permanently stuck on the splash screen.
-    setTimeout(function () {
-      if (document.getElementById("splash")) {
-        console.warn("[busease] Splash safety-net triggered — forcing splash removal.");
-        removeSplashFromWeb();
-      }
-    }, 12000);
-
-    // ── Service-worker: unregister all stale workers then reload ─────────────
-    // Every time the page loads we check for outdated service workers and
-    // remove them immediately so the browser ALWAYS fetches fresh files.
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(function (regs) {
-        var removed = 0;
-        regs.forEach(function (reg) { reg.unregister(); removed++; });
-        // If we removed a stale worker, reload once to fetch the clean build
-        if (removed > 0 && !sessionStorage.getItem('_sw_cleared')) {
-          sessionStorage.setItem('_sw_cleared', '1');
-          window.location.reload();
-        }
-      });
-      // Also auto-reload when a new service worker takes control
-      var _reloading = false;
-      navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (!_reloading) { _reloading = true; window.location.reload(); }
-      });
-    }
   </script>
-  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 </head>
 
 <body>
   <picture id="splash">
-    <source
-      srcset="splash/img/light-1x.png 1x, splash/img/light-2x.png 2x, splash/img/light-3x.png 3x, splash/img/light-4x.png 4x"
-      media="(prefers-color-scheme: light)">
-    <source
-      srcset="splash/img/dark-1x.png 1x, splash/img/dark-2x.png 2x, splash/img/dark-3x.png 3x, splash/img/dark-4x.png 4x"
-      media="(prefers-color-scheme: dark)">
-    <img class="center" aria-hidden="true" src="splash/img/light-1x.png" alt="">
+      <source srcset="splash/img/light-1x.png 1x, splash/img/light-2x.png 2x, splash/img/light-3x.png 3x, splash/img/light-4x.png 4x" media="(prefers-color-scheme: light)">
+      <source srcset="splash/img/dark-1x.png 1x, splash/img/dark-2x.png 2x, splash/img/dark-3x.png 3x, splash/img/dark-4x.png 4x" media="(prefers-color-scheme: dark)">
+      <img class="center" aria-hidden="true" src="splash/img/light-1x.png" alt="">
   </picture>
+  
   <script src="flutter_bootstrap.js" async=""></script>
 
 
 
-</body>
 
-</html>
+
+</body></html>

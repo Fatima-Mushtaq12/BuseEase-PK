@@ -1,6 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Location permissions for GPS / current location feature -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Internet for Firebase / backend API -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="busease_pk"
+        android:label="BusEasePK"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

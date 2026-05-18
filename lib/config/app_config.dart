@@ -39,13 +39,19 @@ class AppConfig {
     defaultValue: 'us-central1',
   );
 
-  /// Host that the Firebase emulator is reachable at.
-  /// Android emulator → 10.0.2.2 (maps to host machine localhost)
-  /// iOS Simulator / desktop → 127.0.0.1
-  /// Physical device → set to your machine's LAN IP, e.g. 192.168.1.10
+  /// Host that the backend dev server is reachable at.
+  ///
+  /// Android emulator (Genymotion/stock)  → 10.0.2.2
+  /// Physical device on same Wi-Fi        → your laptop's LAN IP
+  ///
+  /// Override at run time:
+  ///   flutter run --dart-define=EMULATOR_HOST=192.168.1.42
+  ///
+  /// Default is set to the current development machine's LAN IP (192.168.1.13).
+  /// Update this if your laptop's IP changes.
   static const String emulatorHost = String.fromEnvironment(
     'EMULATOR_HOST',
-    defaultValue: '10.0.2.2',
+    defaultValue: '192.168.1.13',
   );
 
   static const int emulatorPort = int.fromEnvironment(
@@ -61,10 +67,10 @@ class AppConfig {
 
   /// Full base URL for all API calls, e.g.:
   ///   http://10.0.2.2:5001/demo-no-project/us-central1/api   (emulator)
-  ///   https://us-central1-busease-pk.cloudfunctions.net/api  (production)
+  ///   https://api-vdpe7bdl6a-uc.a.run.app                    (production – Cloud Run 2nd Gen)
   static String get apiBaseUrl {
     if (isProduction) {
-      return 'https://$firebaseRegion-$firebaseProjectId.cloudfunctions.net/api';
+      return 'https://api-vdpe7bdl6a-uc.a.run.app';
     }
     // Web browsers reach the host machine via 'localhost' directly.
     // Android emulator uses 10.0.2.2 (alias for host loopback).

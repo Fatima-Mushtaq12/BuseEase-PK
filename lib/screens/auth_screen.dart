@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
-import '../services/storage_service.dart';
 import 'home_screen.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -31,6 +32,9 @@ class _AuthScreenState extends State<AuthScreen>
   late final AnimationController _animCtrl;
   late final Animation<double>   _fadeAnim;
 
+  // ── Auth state listener ────────────────────────────────────────────────────
+  late final StreamSubscription<User?> _authSub;
+
   static const Color _primary = Color(0xFF003B36);
   static const Color _accent  = Color(0xFF4DB6AC);
 
@@ -41,10 +45,29 @@ class _AuthScreenState extends State<AuthScreen>
         vsync: this, duration: const Duration(milliseconds: 400));
     _fadeAnim = CurvedAnimation(parent: _animCtrl, curve: Curves.easeIn);
     _animCtrl.forward();
+
+    // Listen to Firebase auth state — navigate as soon as login is confirmed,
+    // even if reCAPTCHA takes longer than our timeout (WiFi slow networks).
+    // NOTE: Do NOT clearCache here — it wipes the name saved during signup
+    // before the Profile screen has a chance to read it. Cache is cleared
+    // on logout (in drawer / profile screen).
+    _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user != null && mounted) {
+        Navigator.of(context).pushReplacement(
+          PageRouteBuilder(
+            pageBuilder:        (_, __, ___) => const HomeScreen(),
+            transitionsBuilder: (_, anim, __, child) =>
+                FadeTransition(opacity: anim, child: child),
+            transitionDuration: const Duration(milliseconds: 500),
+          ),
+        );
+      }
+    });
   }
 
   @override
   void dispose() {
+    _authSub.cancel();
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
@@ -85,8 +108,6 @@ class _AuthScreenState extends State<AuthScreen>
     if (error != null) {
       setState(() { _loading = false; _errorMsg = error; });
     } else {
-      // Clear any cached data from previous session
-      StorageService.clearCache();
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
           pageBuilder:        (_, __, ___) => const HomeScreen(),
@@ -104,13 +125,17 @@ class _AuthScreenState extends State<AuthScreen>
       setState(() => _errorMsg = 'Enter your email above first.');
       return;
     }
+    // Show loading while waiting
+    setState(() { _loading = true; _errorMsg = null; });
     final error = await AuthService.sendPasswordReset(_emailCtrl.text);
     if (!mounted) return;
+    setState(() => _loading = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(error ?? 'Password reset email sent!'),
+        content: Text(error ?? 'Password reset email sent! Check your inbox.'),
         backgroundColor: error != null ? Colors.red : _primary,
         behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
       ),
     );
   }
@@ -120,6 +145,7 @@ class _AuthScreenState extends State<AuthScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _primary,
+      resizeToAvoidBottomInset: false, // keyboard won't crush the layout
       body: Column(
         children: [
           // ── Header (dark teal) ─────────────────────────────────────────────
@@ -321,22 +347,37 @@ class _AuthScreenState extends State<AuthScreen>
                           width: double.infinity,
                           height: 52,
                           child: ElevatedButton(
-                            onPressed: _loading ? null : _submit,
+                            onPressed: _loading ? () {} : _submit,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: _primary,
+                              disabledBackgroundColor: _primary,
                               foregroundColor: Colors.white,
+                              disabledForegroundColor: Colors.white,
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(14)),
                               elevation: 2,
                             ),
                             child: _loading
-                                ? const SizedBox(
-                                    width: 22, height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      valueColor: AlwaysStoppedAnimation(
-                                          Colors.white),
-                                    ),
+                                ? Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const SizedBox(
+                                        width: 18, height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          valueColor: AlwaysStoppedAnimation(
+                                              Colors.white),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Text(
+                                        _isLogin ? 'Signing in…' : 'Creating account…',
+                                        style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white),
+                                      ),
+                                    ],
                                   )
                                 : Text(
                                     _isLogin ? 'Sign In' : 'Create Account',

@@ -4,13 +4,87 @@ import '../theme/app_theme.dart';
 import '../services/auth_service.dart';
 import '../services/storage_service.dart';
 import 'auth_screen.dart';
+import 'travel_history_screen.dart';
+import 'faq_screen.dart';
+import 'help_support_screen.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
-  static const Color _primary = Color(0xFF003B36);
-  static const Color _accent  = Color(0xFF4DB6AC);
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
 
+class _ProfileScreenState extends State<ProfileScreen> {
+  static const Color _primary = Color(0xFF003B36);
+
+  // ── Derive best display name ───────────────────────────────────────────────
+  /// Returns displayName → Firestore name → part before @ in email → 'User'
+  String _resolveName(String? displayName, String? firestoreName, String email) {
+    if (displayName != null && displayName.isNotEmpty) return displayName;
+    if (firestoreName != null && firestoreName.isNotEmpty) return firestoreName;
+    if (email.contains('@')) {
+      final part = email.split('@').first;
+      // Capitalise first letter
+      return part.isNotEmpty
+          ? part[0].toUpperCase() + part.substring(1)
+          : 'User';
+    }
+    return 'User';
+  }
+
+  // ── Edit-name dialog ───────────────────────────────────────────────────────
+  Future<void> _editName(BuildContext context, String currentName) async {
+    final ctrl = TextEditingController(text: currentName);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Edit Name',
+            style: TextStyle(fontWeight: FontWeight.bold, color: _primary)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+            hintText: 'Your name',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _primary, width: 2),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _primary,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () => Navigator.pop(context, ctrl.text.trim()),
+            child: const Text('Save', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (newName != null && newName.isNotEmpty && context.mounted) {
+      // Save to Firestore + Firebase Auth displayName
+      await StorageService.saveUserName(newName);
+      final user = FirebaseAuth.instance.currentUser;
+      await user?.updateDisplayName(newName);
+      await user?.reload();
+      // Force StreamBuilder to re-emit
+      setState(() {});
+    }
+  }
+
+  // ── Logout ─────────────────────────────────────────────────────────────────
   Future<void> _logout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -22,8 +96,7 @@ class ProfileScreen extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel',
-                style: TextStyle(color: Colors.grey)),
+            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
@@ -56,130 +129,180 @@ class ProfileScreen extends StatelessWidget {
     }
   }
 
+  // ── Build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
-    final name  = user?.displayName ?? 'Transit User';
-    final email = user?.email       ?? '';
-    final initials = name.isNotEmpty
-        ? name.trim().split(' ')
-              .map((w) => w.isNotEmpty ? w[0].toUpperCase() : '')
-              .take(2)
-              .join()
-        : 'U';
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.userChanges(),
+      builder: (context, authSnap) {
+        final user  = authSnap.data ?? FirebaseAuth.instance.currentUser;
+        final email = user?.email ?? '';
+        final authName = user?.displayName?.isNotEmpty == true
+            ? user!.displayName
+            : null;
 
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundLight,
-      appBar: AppBar(
-        backgroundColor: _primary,
-        elevation: 0,
-        title: const Text('Profile',
-            style: TextStyle(
-                color: Colors.white, fontWeight: FontWeight.bold)),
-      ),
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            // ── Header ──────────────────────────────────────────────────────
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 36),
-              decoration: const BoxDecoration(
-                color: _primary,
-                borderRadius:
-                    BorderRadius.vertical(bottom: Radius.circular(28)),
+        return FutureBuilder<String?>(
+          future: authName != null
+              ? Future.value(authName)
+              : StorageService.getUserName(),
+          builder: (context, nameSnap) {
+            final name = _resolveName(authName, nameSnap.data, email);
+
+            return Scaffold(
+              backgroundColor: AppTheme.backgroundLight,
+              appBar: AppBar(
+                backgroundColor: _primary,
+                elevation: 0,
+                title: const Text('Profile',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold)),
               ),
-              child: Column(children: [
-                CircleAvatar(
-                  radius: 44,
-                  backgroundColor: _accent,
-                  child: Text(
-                    initials,
-                    style: const TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  name,
-                  style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  email,
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.white.withOpacity(0.7)),
-                ),
-              ]),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ── Menu items ───────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(children: [
-                _card([
-                  _item(context, Icons.history,
-                      'Travel History', subtitle: 'Your recent journeys'),
-                  _item(context, Icons.notifications_outlined,
-                      'Notifications', subtitle: 'Route alerts & updates'),
-                  _item(context, Icons.privacy_tip_outlined,
-                      'Privacy & Security'),
-                  _item(context, Icons.help_outline,
-                      'Help & Support'),
-                ]),
-
-                const SizedBox(height: 12),
-
-                // Logout button
-                Material(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => _logout(context),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 16),
-                      child: Row(children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.red[50],
-                            borderRadius: BorderRadius.circular(8),
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    // ── Header ─────────────────────────────────────────────
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(24, 32, 24, 36),
+                      decoration: const BoxDecoration(
+                        color: _primary,
+                        borderRadius: BorderRadius.vertical(
+                            bottom: Radius.circular(28)),
+                      ),
+                      child: Column(
+                        children: [
+                          // Name row with edit icon
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  name,
+                                  style: const TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                      letterSpacing: 0.3),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                onTap: () => _editName(context, name),
+                                child: Container(
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.15),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.edit,
+                                      color: Colors.white70, size: 14),
+                                ),
+                              ),
+                            ],
                           ),
-                          child: const Icon(Icons.logout,
-                              color: Colors.red, size: 20),
+                          const SizedBox(height: 6),
+                          Text(
+                            email,
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.white.withOpacity(0.7)),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // ── Menu items ─────────────────────────────────────────
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(children: [
+                        _card([
+                          _item(
+                            context,
+                            Icons.history,
+                            'Travel History',
+                            subtitle: 'Your recent journeys',
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      const TravelHistoryScreen()),
+                            ),
+                          ),
+                          _item(
+                            context,
+                            Icons.quiz_outlined,
+                            'FAQs & Guide',
+                            subtitle: 'Timings, fares, how to use the app',
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const FaqScreen()),
+                            ),
+                          ),
+                          _item(
+                            context,
+                            Icons.support_agent_outlined,
+                            'Help & Support',
+                            subtitle: 'Contact us & report issues',
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const HelpSupportScreen()),
+                            ),
+                          ),
+                        ]),
+
+                        const SizedBox(height: 12),
+
+                        // Logout button
+                        Material(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _logout(context),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 16),
+                              child: Row(children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red[50],
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Icon(Icons.logout,
+                                      color: Colors.red, size: 20),
+                                ),
+                                const SizedBox(width: 14),
+                                const Text(
+                                  'Sign Out',
+                                  style: TextStyle(
+                                      color: Colors.red,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 15),
+                                ),
+                                const Spacer(),
+                                const Icon(Icons.chevron_right,
+                                    color: Colors.red, size: 20),
+                              ]),
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 14),
-                        const Text(
-                          'Sign Out',
-                          style: TextStyle(
-                              color: Colors.red,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 15),
-                        ),
-                        const Spacer(),
-                        const Icon(Icons.chevron_right,
-                            color: Colors.red, size: 20),
+
+                        const SizedBox(height: 32),
                       ]),
                     ),
-                  ),
+                  ],
                 ),
-
-                const SizedBox(height: 32),
-              ]),
-            ),
-          ],
-        ),
-      ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -190,7 +313,8 @@ class ProfileScreen extends StatelessWidget {
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.04),
-              blurRadius: 8, offset: const Offset(0, 2),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
@@ -198,7 +322,7 @@ class ProfileScreen extends StatelessWidget {
       );
 
   Widget _item(BuildContext context, IconData icon, String title,
-      {String? subtitle}) {
+      {String? subtitle, VoidCallback? onTap}) {
     return ListTile(
       leading: Container(
         padding: const EdgeInsets.all(8),
@@ -217,7 +341,7 @@ class ProfileScreen extends StatelessWidget {
           : null,
       trailing: const Icon(Icons.chevron_right,
           size: 18, color: Colors.grey),
-      onTap: () {},
+      onTap: onTap ?? () {},
     );
   }
 }

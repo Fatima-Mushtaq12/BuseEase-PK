@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'storage_service.dart';
 
 class AuthService {
   static final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -10,43 +11,71 @@ class AuthService {
   // ── Sign Up ────────────────────────────────────────────────────────────────
 
   /// Creates a new account. Returns null on success, error message on failure.
+  /// Automatically retries once if the first attempt times out.
   static Future<String?> signUp({
     required String name,
     required String email,
     required String password,
   }) async {
-    try {
-      final cred = await _auth.createUserWithEmailAndPassword(
-        email:    email.trim(),
-        password: password,
-      );
-      await cred.user?.updateDisplayName(name.trim());
-      return null; // success
-    } on FirebaseAuthException catch (e) {
-      return _message(e.code);
-    } catch (_) {
-      return 'Something went wrong. Please try again.';
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        final cred = await _auth.createUserWithEmailAndPassword(
+          email:    email.trim(),
+          password: password,
+        ).timeout(const Duration(seconds: 30));
+        await cred.user?.updateDisplayName(name.trim());
+        // Reload so currentUser immediately reflects the new displayName
+        await cred.user?.reload();
+        // Also persist name to Firestore as reliable fallback
+        await StorageService.saveUserName(name.trim());
+        return null; // success
+      } on FirebaseAuthException catch (e) {
+        return _message(e.code); // real auth error — don't retry
+      } catch (_) {
+        if (attempt == 2) {
+          return 'Connection timed out. Check your internet and try again.';
+        }
+        // First attempt timed out — wait briefly then retry automatically
+        await Future.delayed(const Duration(seconds: 2));
+      }
     }
+    return 'Connection timed out. Check your internet and try again.';
   }
 
   // ── Sign In ────────────────────────────────────────────────────────────────
 
   /// Signs in an existing user. Returns null on success, error message on failure.
+  /// Automatically retries once if the first attempt times out (Firebase Auth
+  /// is slow on its very first request after a cold start).
   static Future<String?> signIn({
     required String email,
     required String password,
   }) async {
-    try {
-      await _auth.signInWithEmailAndPassword(
-        email:    email.trim(),
-        password: password,
-      );
-      return null; // success
-    } on FirebaseAuthException catch (e) {
-      return _message(e.code);
-    } catch (_) {
-      return 'Something went wrong. Please try again.';
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        final cred = await _auth.signInWithEmailAndPassword(
+          email:    email.trim(),
+          password: password,
+        ).timeout(const Duration(seconds: 30));
+        // Reload so displayName is immediately available after sign-in
+        await cred.user?.reload();
+        // Seed the local cache so the drawer/profile show the name instantly
+        final name = _auth.currentUser?.displayName;
+        if (name != null && name.isNotEmpty) {
+          await StorageService.saveUserName(name);
+        }
+        return null; // success
+      } on FirebaseAuthException catch (e) {
+        return _message(e.code); // real auth error — don't retry
+      } catch (_) {
+        if (attempt == 2) {
+          return 'Connection timed out. Check your internet and try again.';
+        }
+        // First attempt timed out — wait briefly then retry automatically
+        await Future.delayed(const Duration(seconds: 2));
+      }
     }
+    return 'Connection timed out. Check your internet and try again.';
   }
 
   // ── Sign Out ───────────────────────────────────────────────────────────────
@@ -59,12 +88,14 @@ class AuthService {
 
   static Future<String?> sendPasswordReset(String email) async {
     try {
-      await _auth.sendPasswordResetEmail(email: email.trim());
+      await _auth
+          .sendPasswordResetEmail(email: email.trim())
+          .timeout(const Duration(seconds: 30));
       return null; // success
     } on FirebaseAuthException catch (e) {
       return _message(e.code);
     } catch (_) {
-      return 'Could not send reset email. Please try again.';
+      return 'Could not send reset email. Switch to mobile data and try again.';
     }
   }
 

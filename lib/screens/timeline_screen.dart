@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_theme.dart';
-import '../widgets/chingchi_suggestion.dart';
 import '../services/routing_service.dart';
 
 class TimelineScreen extends StatefulWidget {
@@ -245,17 +244,6 @@ class _TimelineScreenState extends State<TimelineScreen> {
         case 'Walking':
         case 'Transfer':
           steps.add(_walkStep(i, from, to, dur, dist));
-          if (dur > 10) {
-            steps.add(Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: ChingchiSuggestion(
-                walkingDurationMins: dur.round(),
-                onBookTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Finding nearby Chingchi…')),
-                ),
-              ),
-            ));
-          }
         case 'Chingchi':
           steps.add(_chingchiStep(i, from, to, dur, dist));
         default:
@@ -601,13 +589,14 @@ class _TimelineScreenState extends State<TimelineScreen> {
                                   fontSize: 12, color: Colors.grey[600]),
                             ),
                             const SizedBox(width: 4),
-                            Text(
-                              'Operated by ${_operator(line)}',
-                              style: TextStyle(
-                                  fontSize: 11, color: Colors.grey[400]),
-                              overflow: TextOverflow.ellipsis,
+                            Expanded(
+                              child: Text(
+                                'Operated by ${_operator(line)}',
+                                style: TextStyle(
+                                    fontSize: 11, color: Colors.grey[400]),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                            const Spacer(),
                             if (intermediateStops.isNotEmpty)
                               Icon(
                                 open

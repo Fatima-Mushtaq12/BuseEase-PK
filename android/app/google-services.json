@@ -7,6 +7,25 @@
   "client": [
     {
       "client_info": {
+        "mobilesdk_app_id": "1:792491527998:android:9539e5af275ab8609d666f",
+        "android_client_info": {
+          "package_name": "com.buseasepk.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAPGbkQn22tH-9qjr52F1cutASn1BdRwmc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:792491527998:android:45a0d1a8bd4c479d9d666f",
         "android_client_info": {
           "package_name": "com.example.busease_pk"
@@ -15,7 +34,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAWUiPfDzirbV2ZnJ24cv358Wr-7-DknqA"
+          "current_key": "AIzaSyAPGbkQn22tH-9qjr52F1cutASn1BdRwmc"
         }
       ],
       "services": {

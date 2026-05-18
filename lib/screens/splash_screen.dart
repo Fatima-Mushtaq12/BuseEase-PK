@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'home_screen.dart';
 import 'auth_screen.dart';
 
@@ -35,6 +36,8 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
+    // Remove the native splash now that Flutter has rendered its first frame
+    FlutterNativeSplash.remove();
 
     // Bus: slides in from left over 900 ms
     _busCtrl = AnimationController(

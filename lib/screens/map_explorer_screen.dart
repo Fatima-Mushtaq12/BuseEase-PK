@@ -50,13 +50,21 @@ IconData _modeIcon(String mode) {
 // ── Screen ───────────────────────────────────────────────────────────────────
 
 class MapExplorerScreen extends StatefulWidget {
-  const MapExplorerScreen({super.key});
+  /// Called when the user taps "Plan journey to this stop".
+  /// The map passes the stop as {name, lat, lng} so HomeScreen can
+  /// pre-fill the destination and switch to the Journey tab.
+  final void Function(Map<String, dynamic> destination)? onPlanJourney;
+
+  const MapExplorerScreen({super.key, this.onPlanJourney});
 
   @override
   State<MapExplorerScreen> createState() => _MapExplorerScreenState();
 }
 
-class _MapExplorerScreenState extends State<MapExplorerScreen> {
+class _MapExplorerScreenState extends State<MapExplorerScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   GoogleMapController? _mapController;
   String  _selectedMode        = 'Metro';
   String? _selectedSpeedoRoute;
@@ -168,7 +176,11 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => _StopSheet(stop: stop, mode: mode),
+      builder: (_) => _StopSheet(
+        stop: stop,
+        mode: mode,
+        onPlanJourney: widget.onPlanJourney,
+      ),
     );
   }
 
@@ -176,6 +188,7 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // required by AutomaticKeepAliveClientMixin
     return Scaffold(
       body: Stack(
         children: [
@@ -398,28 +411,9 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
           ),
           const SizedBox(width: 12),
           Text(
-            'Every ${freq}min',
+            'Every ${freq} min',
             style: TextStyle(
                 color: color.withValues(alpha: 0.75), fontSize: 12),
-          ),
-          const Spacer(),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                'Next',
-                style: TextStyle(
-                    fontSize: 10,
-                    color: color.withValues(alpha: 0.6)),
-              ),
-              Text(
-                TransitDataService.getNextDeparture(_selectedMode),
-                style: TextStyle(
-                    color: color,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14),
-              ),
-            ],
           ),
         ],
       ),
@@ -500,8 +494,13 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
 class _StopSheet extends StatelessWidget {
   final Map<String, dynamic> stop;
   final String mode;
+  final void Function(Map<String, dynamic> destination)? onPlanJourney;
 
-  const _StopSheet({required this.stop, required this.mode});
+  const _StopSheet({
+    required this.stop,
+    required this.mode,
+    this.onPlanJourney,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -744,14 +743,17 @@ class _StopSheet extends StatelessWidget {
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: () {
+                  // Build a destination map with name + coordinates
+                  final lat = (stop['lat'] as num?)?.toDouble() ?? 0.0;
+                  final lng = (stop['lng'] as num?)?.toDouble() ?? 0.0;
+                  final dest = {
+                    'name': stop['name'] as String? ?? 'Stop',
+                    'lat':  lat,
+                    'lng':  lng,
+                  };
+                  // Close the sheet first, then hand off to HomeScreen
                   Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content:
-                          Text('Go to Plan tab and set "${stop['name']}" as destination.'),
-                      duration: const Duration(seconds: 3),
-                    ),
-                  );
+                  onPlanJourney?.call(dest);
                 },
                 icon: const Icon(Icons.directions, color: Colors.white),
                 label: const Text(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/main_drawer.dart';
+import '../widgets/app_demo_animation.dart';
 import 'journey_results_screen.dart';
 import 'search_location_screen.dart';
 import 'favourites_screen.dart';
@@ -29,7 +30,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String _timeMode = 'now'; // 'now' | 'after' | 'by'
   TimeOfDay _selectedTime = TimeOfDay.now();
 
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey<ScaffoldState>      _scaffoldKey    = GlobalKey<ScaffoldState>();
+  final GlobalKey<FavouritesScreenState> _favouritesKey = GlobalKey<FavouritesScreenState>();
 
   @override
   void initState() {
@@ -47,6 +49,13 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _currentIndex = index);
     _pageController.animateToPage(index,
         duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+    // Refresh favourites list whenever the Favourites tab is opened so
+    // newly-starred journeys appear immediately without a full page reload.
+    if (index == 0) {
+      Future.delayed(const Duration(milliseconds: 320), () {
+        _favouritesKey.currentState?.reload();
+      });
+    }
   }
 
   Future<void> _useCurrentLocation() async {
@@ -83,6 +92,18 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Called by MapExplorerScreen when the user taps "Plan journey to this stop".
+  /// Pre-fills the destination, clears any stale origin, then switches to
+  /// the Journey tab so the user can enter their starting point.
+  void _handlePlanJourney(Map<String, dynamic> destination) {
+    setState(() {
+      _selectedDestination = destination;
+      // Keep origin if already set, otherwise clear it so the user picks one
+      // (don't clear: _selectedOrigin = null;)
+    });
+    _onTabTapped(1); // Journey tab is index 1
+  }
+
   void _swapLocations() {
     setState(() {
       final tmp = _selectedOrigin;
@@ -116,15 +137,15 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppTheme.backgroundLight,
-      drawer: const MainDrawer(),
+      drawer: MainDrawer(onProfileTap: () => _onTabTapped(3)),
       body: PageView(
         controller: _pageController,
         onPageChanged: (i) => setState(() => _currentIndex = i),
         physics: const NeverScrollableScrollPhysics(),
         children: [
-          const FavouritesScreen(),
+          FavouritesScreen(key: _favouritesKey),
           _buildPlanner(),
-          const MapExplorerScreen(),
+          MapExplorerScreen(onPlanJourney: _handlePlanJourney),
           const ProfileScreen(),
         ],
       ),
@@ -192,18 +213,36 @@ class _HomeScreenState extends State<HomeScreen> {
         // ── Body ─────────────────────────────────────────────────────────────
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildFromToFields(),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 _buildModeSelector(),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 _buildTimeModeSelector(),
-                const SizedBox(height: 28),
+                const SizedBox(height: 18),
                 _buildPlanButton(),
-                const SizedBox(height: 40),
+                const SizedBox(height: 18),
+                // ── Demo video ──────────────────────────────────────────────
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.06),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: const AppDemoAnimation(),
+                ),
+                const SizedBox(height: 20),
               ],
             ),
           ),
@@ -243,19 +282,13 @@ class _HomeScreenState extends State<HomeScreen> {
               );
               if (result != null) setState(() => _selectedOrigin = result);
             },
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.my_location,
-                      color: AppTheme.accentColor, size: 20),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  tooltip: 'Use current location',
-                  onPressed: _useCurrentLocation,
-                ),
-                const SizedBox(width: 8),
-              ],
+            trailing: GestureDetector(
+              onTap: _useCurrentLocation,
+              child: const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: Icon(Icons.my_location,
+                    color: AppTheme.accentColor, size: 20),
+              ),
             ),
           ),
           // Divider + swap button
@@ -315,34 +348,37 @@ class _HomeScreenState extends State<HomeScreen> {
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontStyle: FontStyle.italic,
-                color: AppTheme.accentColor,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                hasValue ? value : hint,
-                style: TextStyle(
+      child: SizedBox(
+        height: 50, // ← fixed height so From == To
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
                   fontSize: 14,
-                  fontWeight:
-                      hasValue ? FontWeight.bold : FontWeight.normal,
-                  color: hasValue ? AppTheme.textDark : AppTheme.textLight,
+                  fontStyle: FontStyle.italic,
+                  color: AppTheme.accentColor,
+                  fontWeight: FontWeight.w500,
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            if (trailing != null) trailing,
-          ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  hasValue ? value : hint,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight:
+                        hasValue ? FontWeight.bold : FontWeight.normal,
+                    color: hasValue ? AppTheme.textDark : AppTheme.textLight,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (trailing != null) trailing,
+            ],
+          ),
         ),
       ),
     );
@@ -357,13 +393,13 @@ class _HomeScreenState extends State<HomeScreen> {
         const Text(
           'Transport Modes',
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: FontWeight.bold,
             letterSpacing: 0.8,
             color: AppTheme.textLight,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
@@ -385,8 +421,8 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            width: 56,
-            height: 56,
+            width: 50,
+            height: 50,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: selected
@@ -410,15 +446,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             child: Icon(
               icon,
-              size: 26,
+              size: 22,
               color: selected ? Colors.white : AppTheme.textLight,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Text(
             label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: selected ? AppTheme.primaryColor : AppTheme.textLight,
             ),
@@ -527,7 +563,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
           backgroundColor: const Color(0xFF1E7A4E), // TFI green
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           elevation: 2,

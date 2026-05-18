@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../theme/app_theme.dart';
@@ -17,8 +18,12 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _predictions = [];
   List<Map<String, dynamic>> _recentSearches = [];
-  bool _isLoading = false;
+  bool _isSearching = false;   // top progress bar while fetching suggestions
+  bool _isSelecting = false;   // full overlay while fetching place details
   bool _isRecent = true;
+
+  Timer? _debounce;
+  int _searchSeq = 0; // increments on each search; stale responses are ignored
 
   @override
   void initState() {
@@ -28,66 +33,45 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
 
   Future<void> _loadRecentSearches() async {
     final recent = await StorageService.getRecentSearches();
-    setState(() {
-      _recentSearches = recent;
-    });
+    if (mounted) setState(() => _recentSearches = recent);
   }
 
-  void _onSearchChanged(String query) async {
+  void _onSearchChanged(String query) {
+    _debounce?.cancel();
     if (query.trim().isEmpty) {
-      setState(() {
-        _predictions = [];
-        _isRecent = true;
-      });
-      // Optionally reload to be fresh
+      setState(() { _predictions = []; _isRecent = true; _isSearching = false; });
       _loadRecentSearches();
       return;
     }
-
-    setState(() {
-      _isLoading = true;
-      _isRecent = false;
-    });
-
-    final results = await LocationService.getSuggestions(query);
-
-    if (_searchController.text.trim().isNotEmpty) {
-      setState(() {
-        _predictions = results;
-        _isLoading = false;
-      });
-    } else {
-      setState(() {
-        _predictions = [];
-        _isLoading = false;
-        _isRecent = true;
-      });
-    }
+    setState(() { _isSearching = true; _isRecent = false; });
+    _debounce = Timer(const Duration(milliseconds: 350), () => _fetchSuggestions(query));
   }
 
-  void _onPlaceSelected(String placeId, String description) async {
+  Future<void> _fetchSuggestions(String query) async {
+    final seq = ++_searchSeq;
+    final results = await LocationService.getSuggestions(query);
+    if (!mounted || seq != _searchSeq) return; // stale response — discard
     setState(() {
-      _isLoading = true;
+      _predictions = results;
+      _isSearching = false;
     });
+  }
+
+  Future<void> _onPlaceSelected(String placeId, String description) async {
+    _debounce?.cancel();
+    setState(() => _isSelecting = true);
 
     final details = await LocationService.getPlaceDetails(placeId);
 
-    if (details != null && mounted) {
-      // Save to recent searches
+    if (!mounted) return;
+    if (details != null) {
       await StorageService.saveRecentSearch(details);
-      
-      if (mounted) {
-        Navigator.pop(context, details);
-      }
+      if (mounted) Navigator.pop(context, details);
     } else {
-      setState(() {
-        _isLoading = false;
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to load location details.')),
-        );
-      }
+      setState(() => _isSelecting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to load location details.')),
+      );
     }
   }
 
@@ -98,85 +82,112 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: AppTheme.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppTheme.textDark),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Select ${widget.label}',
-          style: const TextStyle(color: AppTheme.textDark, fontSize: 18),
-        ),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: TextField(
-              controller: _searchController,
-              autofocus: true,
-              textInputAction: TextInputAction.search,
-              onChanged: _onSearchChanged,
-              onSubmitted: (value) {
-                if (_predictions.isNotEmpty) {
-                  // Select the top result when Enter/Search is pressed
-                  _onPlaceSelected(
-                    _predictions.first['placeId'],
-                    _predictions.first['description'],
-                  );
-                } else if (value.trim().isNotEmpty) {
-                  // Predictions not loaded yet — trigger the search
-                  _onSearchChanged(value.trim());
-                }
-              },
-              decoration: InputDecoration(
-                hintText: 'Search for area, street, or landmark...',
-                prefixIcon: const Icon(
-                  Icons.search,
-                  color: AppTheme.primaryColor,
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: Colors.white,
+          appBar: AppBar(
+            backgroundColor: AppTheme.white,
+            elevation: 0,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back, color: AppTheme.textDark),
+              onPressed: () => Navigator.pop(context),
+            ),
+            title: Text(
+              'Select ${widget.label}',
+              style: const TextStyle(color: AppTheme.textDark, fontSize: 18),
+            ),
+          ),
+          body: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: TextField(
+                  controller: _searchController,
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  onChanged: _onSearchChanged,
+                  onSubmitted: (value) {
+                    if (_predictions.isNotEmpty) {
+                      _onPlaceSelected(
+                        _predictions.first['placeId'],
+                        _predictions.first['description'],
+                      );
+                    } else if (value.trim().isNotEmpty) {
+                      _onSearchChanged(value.trim());
+                    }
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Search for area, street, or landmark...',
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: AppTheme.primaryColor,
+                    ),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchController.clear();
+                              _onSearchChanged('');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: Colors.grey[100],
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
                 ),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchController.clear();
-                          _onSearchChanged('');
-                        },
-                      )
-                    : null,
-                filled: true,
-                fillColor: Colors.grey[100],
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+              ),
+              if (_isSearching)
+                const LinearProgressIndicator(color: AppTheme.primaryColor),
+
+              _buildUseMyLocationTile(),
+
+              Expanded(
+                child: _isRecent && _recentSearches.isNotEmpty
+                    ? _buildRecentList()
+                    : _buildPredictionList(),
+              ),
+            ],
+          ),
+        ),
+
+        // Full-screen overlay while fetching place details
+        if (_isSelecting)
+          Container(
+            color: Colors.black38,
+            child: const Center(
+              child: Card(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(14))),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 28, vertical: 22),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(color: AppTheme.primaryColor),
+                      SizedBox(height: 14),
+                      Text('Loading location…',
+                          style: TextStyle(
+                              fontSize: 14, color: AppTheme.textDark)),
+                    ],
+                  ),
                 ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 14),
               ),
             ),
           ),
-          if (_isLoading)
-            const LinearProgressIndicator(color: AppTheme.primaryColor),
-
-          // "Use my location" option
-          _buildUseMyLocationTile(),
-
-          Expanded(
-            child: _isRecent && _recentSearches.isNotEmpty
-                ? _buildRecentList()
-                : _buildPredictionList(),
-          ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -196,7 +207,7 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
             );
             return;
           }
-          setState(() => _isLoading = true);
+          setState(() => _isSelecting = true);
           final pos = await Geolocator.getCurrentPosition(
             desiredAccuracy: LocationAccuracy.high,
           ).timeout(const Duration(seconds: 10));
@@ -209,7 +220,7 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
           Navigator.pop(context, result);
         } catch (e) {
           if (mounted) {
-            setState(() => _isLoading = false);
+            setState(() => _isSelecting = false);
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text('Could not get location: $e')),
             );

@@ -108,6 +108,7 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
       _isLoading = true;
       _errorMessage = null;
       _isNetworkError = false;
+      _closedModes = []; // clear stale warning from previous fetch
     });
 
     // If Chingchi is selected with any walk limit, tell backend to replace
@@ -368,7 +369,10 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
           label: 'Earlier',
           enabled: _canGoEarlier,
           onTap: () {
-            if (_canGoEarlier) setState(() => _timeOffsetMins -= 30);
+            if (_canGoEarlier) {
+              setState(() => _timeOffsetMins -= 30);
+              _fetchRoutes();
+            }
           },
         ),
 
@@ -417,7 +421,10 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
           icon: Icons.keyboard_arrow_down,
           label: 'Later',
           enabled: true,
-          onTap: () => setState(() => _timeOffsetMins += 30),
+          onTap: () {
+            setState(() => _timeOffsetMins += 30);
+            _fetchRoutes();
+          },
         ),
         const SizedBox(height: 80),
       ],
@@ -463,21 +470,34 @@ class _JourneyResultsScreenState extends State<JourneyResultsScreen> {
         '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
     return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => TimelineScreen(
-            segments:        segs,
-            originName:      widget.origin['name']      as String,
-            destinationName: widget.destination['name'] as String,
-            originLat: (widget.origin['lat']      as num).toDouble(),
-            originLng: (widget.origin['lng']      as num).toDouble(),
-            destLat:   (widget.destination['lat'] as num).toDouble(),
-            destLng:   (widget.destination['lng'] as num).toDouble(),
-            departureTime: dep,
+      onTap: () {
+        // Record this journey in travel history (deduplicates same origin→dest)
+        StorageService.saveJourneyToHistory(
+          originName:   widget.origin['name']      as String,
+          destName:     widget.destination['name'] as String,
+          durationMins: dur,
+          fareRs:       fare,
+          originLat: (widget.origin['lat']      as num).toDouble(),
+          originLng: (widget.origin['lng']      as num).toDouble(),
+          destLat:   (widget.destination['lat'] as num).toDouble(),
+          destLng:   (widget.destination['lng'] as num).toDouble(),
+        );
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => TimelineScreen(
+              segments:        segs,
+              originName:      widget.origin['name']      as String,
+              destinationName: widget.destination['name'] as String,
+              originLat: (widget.origin['lat']      as num).toDouble(),
+              originLng: (widget.origin['lng']      as num).toDouble(),
+              destLat:   (widget.destination['lat'] as num).toDouble(),
+              destLng:   (widget.destination['lng'] as num).toDouble(),
+              departureTime: dep,
+            ),
           ),
-        ),
-      ),
+        );
+      },
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(

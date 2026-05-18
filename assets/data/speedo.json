@@ -45,7 +45,7 @@
       "start": "R.A Bazar",
       "end": "Chungi Amar Sidhu",
       "stops": [
-        { "name": "R.A Bazar", "lat": 31.5273, "lng": 74.3821 },
+        { "name": "R.A Bazar", "lat": 31.5050, "lng": 74.3821 },
         { "name": "Nadeem Chowk", "lat": 31.5210, "lng": 74.3790 },
         { "name": "T-Stop", "lat": 31.5150, "lng": 74.3760 },
         { "name": "Defence Mor", "lat": 31.5090, "lng": 74.3740 },
@@ -56,7 +56,7 @@
         { "name": "Bab Bab e Pakistan", "lat": 31.4880, "lng": 74.3705 },
         { "name": "Workshop", "lat": 31.4820, "lng": 74.3685 },
         { "name": "Package", "lat": 31.4750, "lng": 74.3670 },
-        { "name": "Qainchi", "lat": 31.4635, "lng": 74.3685, "interaction": "Metrobus", "color": "Green" },
+        { "name": "Qainchi", "lat": 31.5030, "lng": 74.3710, "interaction": "Metrobus", "color": "Green" },
         { "name": "Ghazi Chowk", "lat": 31.4550, "lng": 74.3735 },
         { "name": "Kot Chungi Amar Sidhu", "lat": 31.4465, "lng": 74.3785 }
       ]
@@ -92,7 +92,7 @@
         { "name": "Bagrian", "lat": 31.4428, "lng": 74.3164 },
         { "name": "Depot Chowk", "lat": 31.4501, "lng": 74.3210 },
         { "name": "Pully Bus Stop", "lat": 31.4525, "lng": 74.3245 },
-        { "name": "Minhaj University", "lat": 31.4550, "lng": 74.3280 },
+        { "name": "Minhaj University", "lat": 31.4453, "lng": 74.3151 },
         { "name": "Hamdard Chowk", "lat": 31.4572, "lng": 74.3312 },
         { "name": "Somi Centre Bus Stop", "lat": 31.4601, "lng": 74.3345 },
         { "name": "Nursery Bus Stop", "lat": 31.4630, "lng": 74.3380 },
@@ -104,7 +104,7 @@
         { "name": "Phatki Stop", "lat": 31.4810, "lng": 74.3575 },
         { "name": "Phattak Mandi Stop", "lat": 31.4835, "lng": 74.3610 },
         { "name": "Kot Model Town Katchery", "lat": 31.4860, "lng": 74.3645 },
-        { "name": "Qainchi", "lat": 31.4635, "lng": 74.3685, "interaction": "Metrobus", "color": "Green" },
+        { "name": "Qainchi", "lat": 31.5030, "lng": 74.3710, "interaction": "Metrobus", "color": "Green" },
         { "name": "Ghazi Chowk", "lat": 31.4550, "lng": 74.3735 },
         { "name": "Chungi Amar Sidhu", "lat": 31.4465, "lng": 74.3785, "interaction": "Metrobus", "color": "Green" }
       ]
@@ -135,7 +135,7 @@
         { "name": "Gate No. 4", "lat": 31.4980, "lng": 74.3225 },
         { "name": "Campus Pull", "lat": 31.5015, "lng": 74.3260 },
         { "name": "Barkat Market", "lat": 31.5050, "lng": 74.3295 },
-        { "name": "Kalma Chowk", "lat": 31.5000, "lng": 74.3465, "interaction": "Metrobus", "color": "Green" },
+        { "name": "Kalma Chowk", "lat": 31.5037, "lng": 74.3317, "interaction": "Metrobus", "color": "Green" },
         { "name": "Qaddafi Stadium", "lat": 31.5085, "lng": 74.3425, "interaction": "Metrobus", "color": "Green" },
         { "name": "Canal", "lat": 31.5160, "lng": 74.3385 }
       ]
@@ -216,7 +216,7 @@
         { "name": "Sheikh Zaid Hospital", "lat": 31.5035, "lng": 74.3060 },
         { "name": "Campus Pull", "lat": 31.5015, "lng": 74.3260 },
         { "name": "Barkat Market", "lat": 31.5050, "lng": 74.3295 },
-        { "name": "Kalma Chowk", "lat": 31.5000, "lng": 74.3465, "interaction": "Metrobus", "color": "Green" },
+        { "name": "Kalma Chowk", "lat": 31.5037, "lng": 74.3317, "interaction": "Metrobus", "color": "Green" },
         { "name": "Liberty Chowk", "lat": 31.5120, "lng": 74.3445 },
         { "name": "Hafeez Center", "lat": 31.5160, "lng": 74.3465 },
         { "name": "Mini Market", "lat": 31.5200, "lng": 74.3485 },
@@ -232,7 +232,7 @@
         { "stop": "Anarkali", "type": "Orange Line", "color": "Orange" }
       ],
       "stops": [
-        { "name": "R.A Bazar", "lat": 31.5273, "lng": 74.3821 },
+        { "name": "R.A Bazar", "lat": 31.5050, "lng": 74.3821 },
         { "name": "PAF Market", "lat": 31.5310, "lng": 74.3780 },
         { "name": "Telephone Exchange", "lat": 31.5345, "lng": 74.3745 },
         { "name": "Girja Chowk", "lat": 31.5380, "lng": 74.3710 },
@@ -272,7 +272,7 @@
         { "name": "Gondal Chowk", "lat": 31.4515, "lng": 74.3045 },
         { "name": "Butt Chowk", "lat": 31.4550, "lng": 74.3010 },
         { "name": "Lajhna Chowk", "lat": 31.4585, "lng": 74.2980 },
-        { "name": "UMT Stop", "lat": 31.4630, "lng": 74.2945 },
+        { "name": "UMT Stop", "lat": 31.4523, "lng": 74.2933 },
         { "name": "Khokhar Chowk", "lat": 31.4675, "lng": 74.2915 },
         { "name": "M. Ali Chowk", "lat": 31.4720, "lng": 74.2890 },
         { "name": "Aslam Chowk", "lat": 31.4760, "lng": 74.2865 },
@@ -293,7 +293,7 @@
         { "name": "Naseerabad", "lat": 31.4835, "lng": 74.3560 },
         { "name": "Bhabra Stop", "lat": 31.4900, "lng": 74.3520 },
         { "name": "Model Town", "lat": 31.4930, "lng": 74.3505 },
-        { "name": "Kalma Chowk", "lat": 31.5000, "lng": 74.3465, "interaction": "Metrobus", "color": "Green" }
+        { "name": "Kalma Chowk", "lat": 31.5037, "lng": 74.3317, "interaction": "Metrobus", "color": "Green" }
       ]
     },
     {
@@ -313,7 +313,7 @@
         { "name": "Ahlu Road", "lat": 31.3910, "lng": 74.4110 },
         { "name": "Rehmat Park", "lat": 31.3930, "lng": 74.4090 },
         { "name": "LDA Gol Chakar", "lat": 31.3945, "lng": 74.4075 },
-        { "name": "Gajjumatta", "lat": 31.3940, "lng": 74.4100, "interaction": "Metrobus", "color": "Green" },
+        { "name": "Gajjumatta", "lat": 31.3975, "lng": 74.3617, "interaction": "Metrobus", "color": "Green" },
         { "name": "Masjid Ibrahim", "lat": 31.3980, "lng": 74.4080 },
         { "name": "Dulla Khurd", "lat": 31.4015, "lng": 74.4055 },
         { "name": "Dulam", "lat": 31.4040, "lng": 74.4035 },
@@ -340,7 +340,7 @@
         { "name": "Ali View Garden", "lat": 31.5200, "lng": 74.3750 },
         { "name": "Cantt. Bus Stop", "lat": 31.5240, "lng": 74.3790 },
         { "name": "Fauji Foundation", "lat": 31.5260, "lng": 74.3810 },
-        { "name": "R.A Bazar", "lat": 31.5273, "lng": 74.3821 }
+        { "name": "R.A Bazar", "lat": 31.5050, "lng": 74.3821 }
       ]
     },
     {
@@ -375,14 +375,14 @@
         { "name": "Main Market", "lat": 31.5201, "lng": 74.3482 },
         { "name": "Mini Market", "lat": 31.5200, "lng": 74.3485 },
         { "name": "Hafeez Center", "lat": 31.5160, "lng": 74.3465 },
-        { "name": "Kalma Chowk", "lat": 31.5000, "lng": 74.3465 },
+        { "name": "Kalma Chowk", "lat": 31.5037, "lng": 74.3317 },
         { "name": "Liberty Chowk", "lat": 31.5120, "lng": 74.3445 },
         { "name": "Center Point", "lat": 31.5100, "lng": 74.3420 },
         { "name": "Firdous Market", "lat": 31.5050, "lng": 74.3390 },
         { "name": "Cavalry Road", "lat": 31.5000, "lng": 74.3360 },
         { "name": "T-Stop", "lat": 31.5150, "lng": 74.3760 },
         { "name": "Nadeem Chowk", "lat": 31.5210, "lng": 74.3790 },
-        { "name": "R.A Bazar", "lat": 31.5273, "lng": 74.3821 }
+        { "name": "R.A Bazar", "lat": 31.5050, "lng": 74.3821 }
       ]
     },
     {
@@ -396,7 +396,7 @@
       "stops": [
         { "name": "Canal", "lat": 31.5160, "lng": 74.3385 },
         { "name": "Qaddafi Stadium", "lat": 31.5085, "lng": 74.3425 },
-        { "name": "Kalma Chowk", "lat": 31.5000, "lng": 74.3465, "interaction": "Metrobus", "color": "Green" },
+        { "name": "Kalma Chowk", "lat": 31.5037, "lng": 74.3317, "interaction": "Metrobus", "color": "Green" },
         { "name": "Model Town Morr", "lat": 31.4930, "lng": 74.3505 },
         { "name": "Pakistani Chowk", "lat": 31.4900, "lng": 74.3480 },
         { "name": "Bank Square C-Block", "lat": 31.4870, "lng": 74.3460 },
@@ -416,7 +416,7 @@
         { "name": "Aleem Dar Stadium", "lat": 31.4650, "lng": 74.2940 },
         { "name": "LDA Plaza", "lat": 31.4600, "lng": 74.2910 },
         { "name": "Shadiwal Chowk", "lat": 31.4550, "lng": 74.2880 },
-        { "name": "Shaukat Khanum Hospital", "lat": 31.4500, "lng": 74.2850 },
+        { "name": "Shaukat Khanum Hospital", "lat": 31.4489, "lng": 74.2704 },
         { "name": "Wapda Town Gate 1 Stop 1", "lat": 31.4450, "lng": 74.2820 },
         { "name": "Wapda Town Gate 1 Stop 2", "lat": 31.4400, "lng": 74.2790 },
         { "name": "UCP", "lat": 31.4350, "lng": 74.2760 },
@@ -441,7 +441,7 @@
         { "stop": "Lidher 2", "type": "Orange Line", "color": "Orange" }
       ],
       "stops": [
-        { "name": "Gajjumata", "lat": 31.3940, "lng": 74.4100, "interaction": "Metrobus", "color": "Green" },
+        { "name": "Gajjumata", "lat": 31.3975, "lng": 74.3617, "interaction": "Metrobus", "color": "Green" },
         { "name": "All Murtaza Associates", "lat": 31.3970, "lng": 74.4150 },
         { "name": "Nishat Mills", "lat": 31.4000, "lng": 74.4200 },
         { "name": "Shafi Reso", "lat": 31.4030, "lng": 74.4250 },

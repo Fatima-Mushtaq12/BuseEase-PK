@@ -10,13 +10,21 @@ const app = express();
 app.use(cors({ origin: true }));
 app.use(express.json());
 
-// ── Transit graph ─────────────────────────────────────────────────────────────
-const transitGraph = new Graph();
-try {
-    transitGraph.build();
-    console.log('[app] Transit graph built successfully.');
-} catch (error) {
-    console.error('[app] Error building transit graph:', error.message);
+// ── Transit graph (lazy init — built on first request, not at module load) ────
+let transitGraph = null;
+function getGraph() {
+    if (!transitGraph) {
+        transitGraph = new Graph();
+        try {
+            transitGraph.build();
+            console.log('[app] Transit graph built successfully.');
+        } catch (error) {
+            console.error('[app] Error building transit graph:', error.message);
+            transitGraph = null;
+            throw error;
+        }
+    }
+    return transitGraph;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -116,7 +124,7 @@ app.post('/calculate-route', (req, res) => {
         }
 
         const results = findAllRoutes(
-            transitGraph, startLocation, endLocation, Boolean(chingchiEnabled),
+            getGraph(), startLocation, endLocation, Boolean(chingchiEnabled),
             backendModes, Boolean(noWalking)
         );
 

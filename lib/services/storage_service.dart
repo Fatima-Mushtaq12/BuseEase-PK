@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Persistent cloud storage backed by Firestore.
 /// Data is stored per authenticated user under  users/{uid}.
@@ -12,11 +14,17 @@ class StorageService {
   // ── In-memory cache ────────────────────────────────────────────────────────
   static List<Map<String, dynamic>>? _cachedFavourites;
   static List<Map<String, dynamic>>? _cachedRecent;
+  static String?                     _cachedUserName;
+  static List<Map<String, dynamic>>? _cachedJourneyHistory;
 
-  /// Call on logout / login to flush stale cache.
+  /// Call on logout to flush in-memory cache.
+  /// SharedPreferences history is keyed per user-UID so it stays on device
+  /// but won't leak to a different user's session.
   static void clearCache() {
-    _cachedFavourites = null;
-    _cachedRecent     = null;
+    _cachedFavourites     = null;
+    _cachedRecent         = null;
+    _cachedUserName       = null;
+    _cachedJourneyHistory = null;
   }
 
   // ── Firestore document reference ───────────────────────────────────────────
@@ -133,6 +141,128 @@ class StorageService {
       String originName, String destName) async {
     final favs = await getFavorites();
     return favs.any((f) => f['id'] == '${originName}__${destName}');
+  }
+
+  // ── User Profile Name ─────────────────────────────────────────────────────
+
+  /// Persist the user's display name to Firestore (fallback when Firebase Auth
+  /// displayName is null e.g. immediately after signup).
+  static Future<void> saveUserName(String name) async {
+    _cachedUserName = name;
+    _userDoc?.set({'profileName': name}, SetOptions(merge: true))
+        .catchError((_) {});
+  }
+
+  /// Returns the stored name, or null if not saved.
+  static Future<String?> getUserName() async {
+    if (_cachedUserName != null) return _cachedUserName;
+    if (_userDoc == null) return null;
+    try {
+      final snap = await _userDoc!.get();
+      if (!snap.exists) return null;
+      final data = snap.data() as Map<String, dynamic>?;
+      _cachedUserName = data?['profileName'] as String?;
+      return _cachedUserName;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ── Journey History ────────────────────────────────────────────────────────
+  // Primary store: SharedPreferences (local, works without internet).
+  // Secondary store: Firestore (background sync, best-effort only).
+
+  static String _historyKey() =>
+      'journeyHistory_${_uid ?? 'guest'}';
+
+  /// Load history: memory cache → SharedPreferences → Firestore (fallback).
+  static Future<List<Map<String, dynamic>>> getJourneyHistory() async {
+    // 1. Memory cache
+    if (_cachedJourneyHistory != null) return List.from(_cachedJourneyHistory!);
+
+    // 2. SharedPreferences (local, always available)
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw   = prefs.getString(_historyKey());
+      if (raw != null && raw.isNotEmpty) {
+        final list = (jsonDecode(raw) as List<dynamic>)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        _cachedJourneyHistory = list;
+        return List.from(list);
+      }
+    } catch (_) {}
+
+    // 3. Firestore fallback (may fail on blocked WiFi)
+    if (_userDoc != null) {
+      try {
+        final snap = await _userDoc!.get();
+        if (snap.exists) {
+          final data = snap.data() as Map<String, dynamic>?;
+          final list = data?['journeyHistory'] as List<dynamic>? ?? [];
+          _cachedJourneyHistory = list
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+          // Back-fill local store so future reads are instant
+          _saveHistoryLocally(_cachedJourneyHistory!);
+          return List.from(_cachedJourneyHistory!);
+        }
+      } catch (_) {}
+    }
+
+    _cachedJourneyHistory = [];
+    return [];
+  }
+
+  /// Persist the history list to SharedPreferences.
+  static Future<void> _saveHistoryLocally(
+      List<Map<String, dynamic>> history) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_historyKey(), jsonEncode(history));
+    } catch (_) {}
+  }
+
+  /// Saves a journey to the user's travel history (max 30 entries).
+  /// Always writes to SharedPreferences first (instant, no internet needed).
+  /// Also syncs to Firestore in the background (best-effort).
+  static Future<void> saveJourneyToHistory({
+    required String originName,
+    required String destName,
+    required int durationMins,
+    required int fareRs,
+    double originLat = 0,
+    double originLng = 0,
+    double destLat = 0,
+    double destLng = 0,
+  }) async {
+    try {
+      final history = await getJourneyHistory();
+      // Remove any existing entry for the same origin → destination pair
+      history.removeWhere(
+        (e) => e['originName'] == originName && e['destName'] == destName,
+      );
+      history.insert(0, {
+        'originName':   originName,
+        'destName':     destName,
+        'durationMins': durationMins,
+        'fareRs':       fareRs,
+        'originLat':    originLat,
+        'originLng':    originLng,
+        'destLat':      destLat,
+        'destLng':      destLng,
+        'travelledAt':  DateTime.now().toIso8601String(),
+      });
+      final trimmed = history.length > 30 ? history.sublist(0, 30) : history;
+      _cachedJourneyHistory = trimmed;
+
+      // ① Local write — always succeeds, no network needed
+      await _saveHistoryLocally(trimmed);
+
+      // ② Firestore sync — fire-and-forget, silently ignored if offline
+      _userDoc?.set({'journeyHistory': trimmed}, SetOptions(merge: true))
+          .catchError((_) {});
+    } catch (_) {}
   }
 
   // ── Legacy shims ───────────────────────────────────────────────────────────

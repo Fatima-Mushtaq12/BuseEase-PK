@@ -7,10 +7,11 @@ class FavouritesScreen extends StatefulWidget {
   const FavouritesScreen({super.key});
 
   @override
-  State<FavouritesScreen> createState() => _FavouritesScreenState();
+  State<FavouritesScreen> createState() => FavouritesScreenState();
 }
 
-class _FavouritesScreenState extends State<FavouritesScreen>
+// Public state so HomeScreen can call reload() when this tab is selected.
+class FavouritesScreenState extends State<FavouritesScreen>
     with WidgetsBindingObserver {
   List<Map<String, dynamic>> _favouriteJourneys = [];
   bool _isLoading = true;
@@ -34,12 +35,9 @@ class _FavouritesScreenState extends State<FavouritesScreen>
     if (state == AppLifecycleState.resumed) _load();
   }
 
-  // Also reload when this tab becomes visible again
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _load();
-  }
+  /// Called by HomeScreen whenever the user switches to the Favourites tab,
+  /// so newly starred journeys appear immediately.
+  void reload() => _load();
 
   Future<void> _load() async {
     final favs = await StorageService.getFavorites();

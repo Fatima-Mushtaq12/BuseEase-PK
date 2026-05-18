@@ -10,6 +10,11 @@
 const express = require('express');
 const admin   = require('firebase-admin');
 
+// ── Google Maps API key (same key used in AndroidManifest) ────────────────────
+// Set before requiring app.js so getMapsApiKey() picks it up
+process.env.GOOGLE_MAPS_API_KEY =
+  process.env.GOOGLE_MAPS_API_KEY || 'AIzaSyAWUiPfDzirbV2ZnJ24cv358Wr-7-DknqA';
+
 // Initialise Firebase Admin (uses project defaults / service account if set)
 if (!admin.apps.length) {
   try {
